@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PCMaternal — Immediate Care Modal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    margin: 0;
+    color: #17224d;
+    background-color: #f4f6fd;
+  }
+  .patient-mesh-bg {
+    background-color: #b7d6df;
+    background-image:
+      radial-gradient(ellipse 55% 48% at 72% 16%, rgba(237, 239, 244, 0.96) 0%, rgba(237, 239, 244, 0) 70%),
+      radial-gradient(ellipse 65% 58% at 8% 12%, #2e4869 0%, rgba(46, 72, 105, 0.85) 45%, rgba(46, 72, 105, 0) 80%),
+      radial-gradient(ellipse 50% 55% at 96% 45%, #5b99b1 0%, rgba(91, 153, 177, 0) 75%),
+      radial-gradient(ellipse 65% 45% at 48% 96%, #c6e8e9 0%, rgba(198, 232, 233, 0) 75%),
+      linear-gradient(155deg, #3c5b7c 0%, #8fb1c4 48%, #c7e4e7 85%, #8ec7d7 100%);
+  }
+</style>
+</head>
+<body class="bg-[#f4f6fd] text-[#17224d] antialiased">
+  <div class="min-h-screen flex items-center justify-center bg-[#17224d]/35 p-6">
+        <div class="bg-white max-w-md w-full rounded-[20px] border border-[#e5e9f5] p-7 shadow-xl space-y-4">
+          <div class="inline-flex items-center bg-[#eef1fa] text-[#17224d] px-3 py-1 rounded-[6px] text-[10px] font-bold uppercase tracking-[0.06em]">
+            IMMEDIATE CARE GUIDANCE
+          </div>
+          <h2 class="text-xl font-bold text-[#17224d]">
+            Take a breath — let's get you supported right away
+          </h2>
+          <p class="text-[13px] text-[#66718e] leading-relaxed">
+            You selected a symptom that is safest to have checked in person today. Because <strong class="text-[#17224d]">this portal is not monitored 24/7</strong>, we don't want you waiting on a message reply.
+          </p>
+          <p class="text-xs text-[#66718e] bg-[#f6f8fe] border border-[#e5e9f5] rounded-[10px] p-3.5 leading-relaxed">
+            If you are experiencing these symptoms right now, please call <strong class="text-[#17224d]">911</strong>, visit your nearest Emergency Department, or speak with a registered nurse 24/7 at <strong class="text-[#17224d]">Ontario Health811 (811)</strong>.
+          </p>
+          <div class="flex gap-2.5 pt-2">
+            <span class="flex-1 bg-[#17224d] text-white text-center font-semibold py-2.5 rounded-[8px] text-xs">Call 911</span>
+            <span class="flex-1 bg-[#4b7c94] text-white text-center font-semibold py-2.5 rounded-[8px] text-xs">Call Health811 (811)</span>
+            <span class="px-4 py-2.5 bg-white border border-[#d5dceb] rounded-[8px] text-xs font-semibold text-[#17224d]">Go Back</span>
+          </div>
+        </div>
+      </div>
+</body>
+</html>

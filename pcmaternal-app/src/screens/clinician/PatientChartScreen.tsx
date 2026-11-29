@@ -1,0 +1,558 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { ClinicianChrome } from '../../components/ClinicianChrome';
+import { DemoSwitcherBar, PortalFooter } from '../../components/PortalChrome';
+import { useAppState } from '../../context/AppStateContext';
+import type { RootStackParamList } from '../../navigation/types';
+import { COLORS, RADII, SHADOWS } from '../../theme/tokens';
+
+type Props = NativeStackScreenProps<RootStackParamList, 'PatientChart'>;
+
+export const PatientChartScreen: React.FC<Props> = ({ navigation, route }) => {
+  const { width } = useWindowDimensions();
+  const isTwoCol = width >= 920;
+
+  const {
+    patients,
+    responses,
+    questionnaire,
+    exportFhirJsonForSubmission,
+    sendCheckInInvite,
+    signOut,
+    setAuthPortal,
+    showToast,
+  } = useAppState();
+
+  const [selectedPatientId, setSelectedPatientId] = useState(
+    route.params?.patientId ?? patients[0]?.id ?? ''
+  );
+  const [fhirModalJson, setFhirModalJson] = useState<string | null>(null);
+
+  const chartPatient =
+    patients.find((p) => p.id === selectedPatientId) ?? patients[0];
+
+  const chartResponses = useMemo(
+    () =>
+      responses
+        .filter((r) => r.patientId === chartPatient.id)
+        .sort((a, b) => new Date(b.authored).getTime() - new Date(a.authored).getTime()),
+    [responses, chartPatient.id]
+  );
+
+  const handleSelectTab = (tab: 'inbox' | 'patient-chart' | 'clinic-setup') => {
+    if (tab === 'inbox') navigation.replace('CheckInQueue');
+    else if (tab === 'clinic-setup') navigation.replace('ClinicSetup');
+  };
+
+  const handleSignOut = async () => {
+    await signOut();
+    setAuthPortal('clinician');
+    navigation.replace('Auth');
+  };
+
+  return (
+    <View style={styles.root}>
+      <DemoSwitcherBar
+        activeRoute="clinician-app"
+        onSelect={(target) => {
+          if (target === 'patient-auth') {
+            setAuthPortal('patient');
+            navigation.replace('Auth');
+          } else if (target === 'clinician-auth') {
+            setAuthPortal('clinician');
+            navigation.replace('Auth');
+          } else if (target === 'patient-app') {
+            navigation.replace('PatientHome');
+          } else {
+            navigation.replace('CheckInQueue');
+          }
+        }}
+      />
+
+      <ClinicianChrome
+        activeTab="patient-chart"
+        onSelectTab={handleSelectTab}
+        onSignOut={handleSignOut}
+      />
+
+      <ScrollView contentContainerStyle={styles.scrollContent}>
+        <View style={[styles.gridContainer, isTwoCol && styles.gridTwoCol]}>
+          {/* ROSTER COLUMN */}
+          <View style={[styles.rosterCol, isTwoCol && styles.rosterColWide]}>
+            <Text style={styles.rosterHeader}>
+              CLINIC MOTHERS ({patients.length})
+            </Text>
+            {patients.map((p) => {
+              const active = p.id === chartPatient.id;
+              const pending = responses.filter(
+                (r) => r.patientId === p.id && r.status === 'awaiting-review'
+              ).length;
+              return (
+                <TouchableOpacity
+                  key={p.id}
+                  onPress={() => setSelectedPatientId(p.id)}
+                  style={[styles.rosterBtn, active && styles.rosterBtnActive]}
+                >
+                  <View style={styles.rosterTopRow}>
+                    <Text
+                      style={[styles.rosterName, active && styles.rosterNameActive]}
+                    >
+                      {p.fullName}
+                    </Text>
+                    {pending > 0 && (
+                      <View style={styles.rosterBadge}>
+                        <Text style={styles.rosterBadgeText}>{pending} new</Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text
+                    style={[styles.rosterMeta, active && styles.rosterMetaActive]}
+                  >
+                    Day {p.postpartumDay} • {p.deliveryType}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {/* FULL CHART HISTORY COLUMN */}
+          <View style={[styles.chartCol, isTwoCol && styles.chartColWide]}>
+            <View style={styles.patientBanner}>
+              <View style={styles.flexOne}>
+                <Text style={styles.patientName}>{chartPatient.fullName}</Text>
+                <Text style={styles.patientDetails}>
+                  DOB: {chartPatient.dob} • Delivery: {chartPatient.deliveryDate} (
+                  {chartPatient.deliveryType} • Day {chartPatient.postpartumDay}) •
+                  Phone: {chartPatient.phone}
+                </Text>
+              </View>
+              <View style={styles.bannerActions}>
+                <TouchableOpacity
+                  onPress={() => void sendCheckInInvite(chartPatient.id)}
+                  disabled={chartPatient.pingActive}
+                  style={[
+                    styles.inviteBtn,
+                    chartPatient.pingActive && styles.inviteBtnActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.inviteBtnText,
+                      chartPatient.pingActive && styles.inviteBtnTextActive,
+                    ]}
+                  >
+                    {chartPatient.pingActive
+                      ? '✓ Check-In Invited'
+                      : 'Invite Scheduled Check-In'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => {
+                    if (chartResponses[0]) {
+                      setFhirModalJson(exportFhirJsonForSubmission(chartResponses[0]));
+                    }
+                    showToast(
+                      `Exported 6-week HL7 FHIR R4 summary for ${chartPatient.fullName}.`
+                    );
+                  }}
+                  style={styles.exportBtn}
+                >
+                  <Text style={styles.exportBtnText}>Export 6-Week FHIR Summary</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <Text style={styles.submissionsHeading}>
+              FULL QUESTIONNAIRE SUBMISSIONS ({chartResponses.length})
+            </Text>
+
+            {chartResponses.map((r) => {
+              const statusStyle =
+                r.status === 'awaiting-review'
+                  ? styles.statusAmber
+                  : r.status === 'call-requested'
+                  ? styles.statusSlate
+                  : styles.statusEmerald;
+              const statusText =
+                r.status === 'awaiting-review'
+                  ? 'Needs Review'
+                  : r.status === 'call-requested'
+                  ? 'Call Requested'
+                  : 'Reviewed';
+
+              return (
+                <View key={r.id} style={styles.responseCard}>
+                  <View style={styles.responseHeader}>
+                    <View>
+                      <Text style={styles.responseLabel}>{r.checkpointLabel}</Text>
+                      <Text style={styles.responseTime}>
+                        {new Date(r.authored).toLocaleString()}
+                      </Text>
+                    </View>
+                    <View style={[styles.statusBadge, statusStyle]}>
+                      <Text style={styles.statusBadgeText}>{statusText}</Text>
+                    </View>
+                  </View>
+
+                  <Text style={styles.tableCaption}>
+                    COMPLETE QUESTIONNAIRE RESPONSES (FULL VERSION)
+                  </Text>
+
+                  <View style={styles.fullTable}>
+                    {questionnaire.sections.map((sec) => (
+                      <View key={sec.id}>
+                        <View style={styles.tableSecHeader}>
+                          <Text style={styles.tableSecTitle}>{sec.title}</Text>
+                        </View>
+                        {sec.questions.map((q) => {
+                          const val = r.answers[q.id];
+                          const isScale = q.type === 'scale';
+                          const isTrue = Boolean(val);
+                          return (
+                            <View key={q.id} style={styles.tableRow}>
+                              <Text style={styles.tableQuestion}>{q.label}</Text>
+                              <View
+                                style={[
+                                  styles.answerChip,
+                                  isScale
+                                    ? styles.chipScale
+                                    : isTrue
+                                    ? q.urgent
+                                      ? styles.chipUrgent
+                                      : styles.chipWarn
+                                    : styles.chipNeutral,
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.answerChipText,
+                                    isTrue && q.urgent ? { color: COLORS.urgentSoftText } : null,
+                                  ]}
+                                >
+                                  {isScale
+                                    ? `${String(val ?? q.min ?? 0)} / ${q.max ?? 10}`
+                                    : isTrue
+                                    ? 'Yes'
+                                    : 'No'}
+                                </Text>
+                              </View>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    ))}
+
+                    <View style={styles.tableRow}>
+                      <Text style={styles.tableQuestion}>
+                        Did the patient request a checkup call?
+                      </Text>
+                      <View
+                        style={[
+                          styles.answerChip,
+                          r.patientCallRequested ? styles.chipScale : styles.chipNeutral,
+                        ]}
+                      >
+                        <Text style={styles.answerChipText}>
+                          {r.patientCallRequested ? 'Yes' : 'No'}
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+
+                  <View style={styles.verbatimBox}>
+                    <Text style={styles.verbatimLabel}>PATIENT'S WRITTEN NOTES:</Text>
+                    <Text style={styles.verbatimBody}>"{r.verbatimComment}"</Text>
+                  </View>
+
+                  {r.clinicianActions.map((a) => (
+                    <View key={a.id} style={styles.actionBox}>
+                      <View style={styles.actionHeader}>
+                        <Text style={styles.actionAuthor}>{a.author}</Text>
+                        <Text style={styles.actionTime}>
+                          {new Date(a.timestamp).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </Text>
+                      </View>
+                      <Text style={styles.actionMsg}>{a.nurseMessage}</Text>
+                    </View>
+                  ))}
+                </View>
+              );
+            })}
+          </View>
+        </View>
+      </ScrollView>
+
+      <PortalFooter />
+
+      <Modal
+        visible={fhirModalJson !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setFhirModalJson(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>HL7 FHIR R4 QuestionnaireResponse Export</Text>
+            <ScrollView style={styles.modalCodeScroll}>
+              <Text style={styles.modalCode}>{fhirModalJson}</Text>
+            </ScrollView>
+            <TouchableOpacity
+              onPress={() => setFhirModalJson(null)}
+              style={styles.modalCloseBtn}
+            >
+              <Text style={styles.modalCloseText}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: COLORS.surfaceBg },
+  flexOne: { flex: 1 },
+  scrollContent: { padding: 18, alignItems: 'center' },
+  gridContainer: { width: '100%', maxWidth: 1140, gap: 20 },
+  gridTwoCol: { flexDirection: 'row', alignItems: 'flex-start' },
+  rosterCol: { gap: 8 },
+  rosterColWide: { flex: 3 },
+  rosterHeader: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    color: COLORS.textMuted,
+    paddingHorizontal: 4,
+  },
+  rosterBtn: {
+    backgroundColor: COLORS.cardBg,
+    borderWidth: 1,
+    borderColor: COLORS.chromeBorder,
+    borderRadius: 14,
+    padding: 13,
+  },
+  rosterBtnActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  rosterName: { fontSize: 14, fontWeight: '700', color: COLORS.primary },
+  rosterNameActive: { color: '#ffffff' },
+  rosterTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 6,
+  },
+  rosterBadge: {
+    backgroundColor: COLORS.amberBg,
+    borderWidth: 1,
+    borderColor: COLORS.amberBorder,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: RADII.badge,
+  },
+  rosterBadgeText: { fontSize: 10, fontWeight: '700', color: COLORS.amberText },
+  rosterMeta: { fontSize: 12, color: COLORS.textMuted, marginTop: 2 },
+  rosterMetaActive: { color: '#cbd5e1' },
+  chartCol: { gap: 16 },
+  chartColWide: { flex: 9 },
+  patientBanner: {
+    backgroundColor: COLORS.cardBg,
+    borderRadius: RADII.card,
+    borderWidth: 1,
+    borderColor: COLORS.chromeBorder,
+    padding: 20,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+    ...SHADOWS.card,
+  },
+  patientName: { fontSize: 22, fontWeight: '700', color: COLORS.primary },
+  patientDetails: { fontSize: 12, color: COLORS.textMuted, marginTop: 4 },
+  bannerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  inviteBtn: {
+    backgroundColor: COLORS.cardBg,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: RADII.input,
+  },
+  inviteBtnActive: {
+    backgroundColor: COLORS.emeraldBg,
+    borderColor: COLORS.emeraldBorder,
+  },
+  inviteBtnText: { fontSize: 12, fontWeight: '600', color: COLORS.primary },
+  inviteBtnTextActive: { color: COLORS.emeraldText },
+  exportBtn: {
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+    borderRadius: RADII.input,
+  },
+  exportBtnText: { color: '#ffffff', fontSize: 12, fontWeight: '600' },
+  submissionsHeading: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    color: COLORS.textMuted,
+    paddingHorizontal: 4,
+  },
+  responseCard: {
+    backgroundColor: COLORS.cardBg,
+    borderRadius: RADII.card,
+    borderWidth: 1,
+    borderColor: COLORS.chromeBorder,
+    padding: 20,
+    gap: 14,
+    ...SHADOWS.card,
+  },
+  responseHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.chromeBorder,
+    paddingBottom: 12,
+    gap: 10,
+  },
+  responseLabel: { fontSize: 15, fontWeight: '700', color: COLORS.primary },
+  responseTime: { fontSize: 12, color: COLORS.textMuted, marginTop: 2 },
+  statusBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADII.badge,
+    borderWidth: 1,
+  },
+  statusAmber: { backgroundColor: COLORS.amberBg, borderColor: COLORS.amberBorder },
+  statusSlate: { backgroundColor: COLORS.badgeBg, borderColor: COLORS.inputBorder },
+  statusEmerald: { backgroundColor: COLORS.emeraldBg, borderColor: COLORS.emeraldBorder },
+  statusBadgeText: { fontSize: 11, fontWeight: '600', color: COLORS.primary },
+  tableCaption: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    color: COLORS.textMuted,
+  },
+  fullTable: {
+    borderWidth: 1,
+    borderColor: COLORS.chromeBorder,
+    borderRadius: RADII.panel,
+    overflow: 'hidden',
+  },
+  tableSecHeader: {
+    backgroundColor: COLORS.chromeBg,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.chromeBorder,
+  },
+  tableSecTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+    color: COLORS.primary,
+  },
+  tableRow: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.chromeBorder,
+    backgroundColor: '#ffffff',
+  },
+  tableQuestion: { flex: 1, fontSize: 12, fontWeight: '500', color: COLORS.primary },
+  answerChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: RADII.badge,
+  },
+  chipScale: { backgroundColor: COLORS.badgeBg },
+  chipWarn: { backgroundColor: '#fef3c7' },
+  chipUrgent: { backgroundColor: COLORS.urgentSoftBg },
+  chipNeutral: { backgroundColor: COLORS.chromeBg },
+  answerChipText: { fontSize: 11, fontWeight: '700', color: COLORS.primary },
+  verbatimBox: {
+    backgroundColor: COLORS.chromeBg,
+    borderWidth: 1,
+    borderColor: COLORS.chromeBorder,
+    borderRadius: RADII.panel,
+    padding: 14,
+    gap: 4,
+  },
+  verbatimLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    color: COLORS.textMuted,
+  },
+  verbatimBody: { fontSize: 13, color: COLORS.primary, lineHeight: 19 },
+  actionBox: {
+    backgroundColor: 'rgba(238, 241, 250, 0.7)',
+    borderWidth: 1,
+    borderColor: COLORS.inputBorder,
+    borderRadius: RADII.panel,
+    padding: 14,
+    gap: 4,
+  },
+  actionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  actionAuthor: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
+  actionTime: { fontSize: 11, color: COLORS.textMuted },
+  actionMsg: { fontSize: 12, color: COLORS.textMuted, lineHeight: 18 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(23, 34, 77, 0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 18,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 620,
+    maxHeight: '80%',
+    backgroundColor: '#ffffff',
+    borderRadius: RADII.card,
+    padding: 20,
+    gap: 12,
+  },
+  modalTitle: { fontSize: 16, fontWeight: '700', color: COLORS.primary },
+  modalCodeScroll: {
+    backgroundColor: COLORS.chromeBg,
+    borderRadius: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: COLORS.chromeBorder,
+  },
+  modalCode: { fontSize: 11, color: COLORS.primary, fontFamily: 'monospace' },
+  modalCloseBtn: {
+    alignSelf: 'flex-end',
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 18,
+    paddingVertical: 9,
+    borderRadius: RADII.input,
+  },
+  modalCloseText: { color: '#ffffff', fontSize: 12, fontWeight: '600' },
+});

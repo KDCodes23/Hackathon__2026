@@ -1,0 +1,44 @@
+{
+  "$schema": "https://tr.designtokens.org/format/",
+  "color": {
+    "brand": {
+      "primary": { "$value": "#17224d", "$type": "color" },
+      "primaryPressed": { "$value": "#1f2e66", "$type": "color" },
+      "secondary": { "$value": "#4b7c94", "$type": "color" },
+      "secondaryPressed": { "$value": "#3d687d", "$type": "color" }
+    },
+    "surface": {
+      "chromeBg": { "$value": "#f6f8fe", "$type": "color" },
+      "chromeBorder": { "$value": "#e5e9f5", "$type": "color" },
+      "chromeDivider": { "$value": "#d8dfee", "$type": "color" },
+      "appBg": { "$value": "#f4f6fd", "$type": "color" },
+      "badgeBg": { "$value": "#eef1fa", "$type": "color" },
+      "cardBg": { "$value": "#ffffff", "$type": "color" },
+      "inputBorder": { "$value": "#d5dceb", "$type": "color" }
+    },
+    "text": {
+      "primary": { "$value": "#17224d", "$type": "color" },
+      "muted": { "$value": "#66718e", "$type": "color" },
+      "subtle": { "$value": "#6b7694", "$type": "color" },
+      "placeholder": { "$value": "#8c96b0", "$type": "color" }
+    },
+    "status": {
+      "amberBg": { "$value": "#fffbeb", "$type": "color" },
+      "amberBorder": { "$value": "#fcd34d", "$type": "color" },
+      "amberText": { "$value": "#92400e", "$type": "color" },
+      "emeraldBg": { "$value": "#ecfdf5", "$type": "color" },
+      "emeraldBorder": { "$value": "#a7f3d0", "$type": "color" },
+      "emeraldText": { "$value": "#065f46", "$type": "color" }
+    }
+  },
+  "radius": {
+    "card": { "$value": "20px", "$type": "dimension" },
+    "listItem": { "$value": "16px", "$type": "dimension" },
+    "panel": { "$value": "12px", "$type": "dimension" },
+    "input": { "$value": "8px", "$type": "dimension" },
+    "badge": { "$value": "6px", "$type": "dimension" }
+  },
+  "typography": {
+    "fontFamily": { "$value": "Inter", "$type": "fontFamily" }
+  }
+}

@@ -1,0 +1,2194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PCMaternal — Postpartum Care Bridge</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+    /* Pixel-matched multi-stop mesh gradient from Patient login.png / Patient Sign Up.png */
+    .patient-bg {
+      background-color: #b7d6df;
+      background-image:
+        radial-gradient(ellipse 55% 48% at 72% 16%, rgba(237, 239, 244, 0.96) 0%, rgba(237, 239, 244, 0) 70%),
+        radial-gradient(ellipse 65% 58% at 8% 12%, #2e4869 0%, rgba(46, 72, 105, 0.85) 45%, rgba(46, 72, 105, 0) 80%),
+        radial-gradient(ellipse 50% 55% at 96% 45%, #5b99b1 0%, rgba(91, 153, 177, 0) 75%),
+        radial-gradient(ellipse 65% 45% at 48% 96%, #c6e8e9 0%, rgba(198, 232, 233, 0) 75%),
+        linear-gradient(155deg, #3c5b7c 0%, #8fb1c4 48%, #c7e4e7 85%, #8ec7d7 100%);
+    }
+    /* Exact Figma Clinician Portal background (#F4F6FD) */
+    .clinician-bg {
+      background-color: #f4f6fd;
+    }
+    /* Cohesive light atmospheric surface for Mother Portal */
+    .app-surface-mother {
+      background-color: #f4f6fd;
+      background-image:
+        radial-gradient(ellipse 70% 35% at 15% 0%, rgba(143, 182, 201, 0.24) 0%, rgba(143, 182, 201, 0) 70%),
+        radial-gradient(ellipse 60% 35% at 88% 5%, rgba(198, 232, 233, 0.32) 0%, rgba(198, 232, 233, 0) 70%);
+    }
+    /* Cohesive light surface for Clinician Portal */
+    .app-surface-clinician {
+      background-color: #f4f6fd;
+    }
+  </style>
+</head>
+<body class="bg-[#f4f6fd] text-[#17224d] antialiased">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useMemo } = React;
+
+    // --- EXACT KANGAROO + JOEY + HEARTBEAT LOGO FROM FIGMA ---
+    const LOGO_DATA_URI = "data:image/png;base64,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";
+    const PCMaternalLogo = ({ size = 56 }) => (
+      <img
+        src={LOGO_DATA_URI}
+        alt="PCMaternal Logo"
+        style={{ width: size * 1.32, height: size, objectFit: "contain" }}
+        className="select-none shrink-0"
+      />
+    );
+
+    // --- STANDARDIZED CLINIC QUESTIONNAIRE ---
+    const DEFAULT_QUESTIONNAIRE = {
+      id: "clinic-postpartum-standard-v1",
+      title: "Postpartum Recovery Check-In",
+      sections: [
+        {
+          id: "physical",
+          tagLabel: "Physical & Pain",
+          title: "Physical Recovery & Pain",
+          questions: [
+            { id: "painScore", label: "Current physical pain level (0 = None, 10 = Severe)", type: "scale", min: 0, max: 10 },
+            { id: "incisionConcern", label: "Any new redness, warmth, or swelling at incision/perineum?", type: "boolean" },
+            { id: "bleedingIncrease", label: "Has vaginal bleeding increased or turned bright red again?", type: "boolean" }
+          ]
+        },
+        {
+          id: "neuro_bp",
+          tagLabel: "Headache / BP",
+          title: "Headache & Blood Pressure",
+          questions: [
+            { id: "persistentHeadache", label: "New or persistent headache that does not improve with rest?", type: "boolean" },
+            { id: "visionChanges", label: "Blurry vision, flashing lights, or spots?", type: "boolean", urgent: true }
+          ]
+        },
+        {
+          id: "wellbeing",
+          tagLabel: "Mood & Rest",
+          title: "Emotional Well-Being & Rest",
+          questions: [
+            { id: "moodScore", label: "How supported and rested have you felt? (1 = Overwhelmed, 5 = Supported)", type: "scale", min: 1, max: 5 }
+          ]
+        },
+        {
+          id: "feeding",
+          tagLabel: "Feeding",
+          title: "Feeding & Lactation",
+          questions: [
+            { id: "feedingConcern", label: "Any feeding or lactation discomfort or questions?", type: "boolean" }
+          ]
+        },
+        {
+          id: "urgent_safety",
+          tagLabel: "Urgent Signs",
+          title: "Urgent Warning Signs",
+          questions: [
+            { id: "chestPainBreathing", label: "Chest pain, fast heart rate, or trouble breathing?", type: "boolean", urgent: true },
+            { id: "heavyBleedingPad", label: "Soaking through 1 or more pads in under an hour?", type: "boolean", urgent: true }
+          ]
+        }
+      ]
+    };
+
+    // --- CLINIC RESOURCE LIBRARY ---
+    const DEFAULT_RESOURCES = [
+      {
+        id: "res-1",
+        category: "Physical Recovery",
+        title: "Postpartum Physical Recovery & Pain Guide (PHAC)",
+        summary: "What normal healing looks like in weeks 1–6 and when to contact your care team.",
+        url: "https://www.canada.ca/en/public-health/services/publications/healthy-living/maternity-newborn-care-guidelines.html"
+      },
+      {
+        id: "res-2",
+        category: "Headache & Blood Pressure",
+        title: "Postpartum Headaches & Blood Pressure Checklist (CDC)",
+        summary: "How to monitor headaches and blood pressure changes after delivery.",
+        url: "https://www.cdc.gov/hearher/maternal-warning-signs/index.html"
+      },
+      {
+        id: "res-3",
+        category: "Mood & Well-Being",
+        title: "Postpartum Mood, Anxiety & Local Support (Canada.ca)",
+        summary: "Practical rest strategies and Ontario perinatal mental health support lines.",
+        url: "https://www.canada.ca/en/public-health/services/child-infant-health/postpartum-health-guide.html"
+      },
+      {
+        id: "res-4",
+        category: "Feeding & Lactation",
+        title: "Ontario Health811 & Lactation Support Directory",
+        summary: "24/7 registered nurse feeding support and local breastfeeding clinics.",
+        url: "https://health811.ontario.ca/"
+      }
+    ];
+
+    // --- MULTIPLE MOTHERS IN CLINIC CASELOAD ---
+    const INITIAL_PATIENTS = [
+      {
+        id: "patient-maya-lin",
+        email: "maya.lin@example.com",
+        name: "Maya",
+        fullName: "Maya Lin",
+        dob: "1996-04-12",
+        deliveryDate: "2026-11-15",
+        postpartumDay: 14,
+        deliveryType: "Vaginal Delivery",
+        phone: "(519) 555-0148",
+        clinicName: "Grand River Postpartum Clinic",
+        pingActive: true,
+        pingMessage: "Sarah Jenkins, RN invited you to complete your Day 14 check-in"
+      },
+      {
+        id: "patient-priya-patel",
+        email: "priya.patel@example.com",
+        name: "Priya",
+        fullName: "Priya Patel",
+        dob: "1994-09-03",
+        deliveryDate: "2026-11-23",
+        postpartumDay: 6,
+        deliveryType: "C-Section",
+        phone: "(519) 555-0173",
+        clinicName: "Grand River Postpartum Clinic",
+        pingActive: false,
+        pingMessage: ""
+      },
+      {
+        id: "patient-elena-rostova",
+        email: "elena.r@example.com",
+        name: "Elena",
+        fullName: "Elena Rostova",
+        dob: "1992-11-19",
+        deliveryDate: "2026-11-08",
+        postpartumDay: 21,
+        deliveryType: "Vaginal Delivery",
+        phone: "(519) 555-0199",
+        clinicName: "Grand River Postpartum Clinic",
+        pingActive: false,
+        pingMessage: ""
+      }
+    ];
+
+    // --- INITIAL CHECK-IN SUBMISSIONS ---
+    const INITIAL_RESPONSES = [
+      {
+        id: "qr-priya-01",
+        patientId: "patient-priya-patel",
+        submissionType: "New Concern",
+        checkpointLabel: "Day 6 • Incision Check",
+        authored: "2026-11-29T08:10:00-05:00",
+        status: "awaiting-review",
+        selectedTags: ["Physical & Pain"],
+        answers: {
+          painScore: 5,
+          incisionConcern: true,
+          bleedingIncrease: false,
+          persistentHeadache: false,
+          visionChanges: false,
+          chestPainBreathing: false,
+          heavyBleedingPad: false,
+          moodScore: 3,
+          feedingConcern: false
+        },
+        verbatimComment: "The right corner of my C-section bandage feels a little warm and tender since last night, no fever though.",
+        patientCallRequested: true,
+        clinicianActions: []
+      },
+      {
+        id: "qr-elena-01",
+        patientId: "patient-elena-rostova",
+        submissionType: "Scheduled Check-In",
+        checkpointLabel: "Day 21 Check-In",
+        authored: "2026-11-28T16:40:00-05:00",
+        status: "reviewed",
+        selectedTags: ["Mood & Rest"],
+        answers: {
+          painScore: 1,
+          incisionConcern: false,
+          bleedingIncrease: false,
+          persistentHeadache: false,
+          visionChanges: false,
+          chestPainBreathing: false,
+          heavyBleedingPad: false,
+          moodScore: 2,
+          feedingConcern: false
+        },
+        verbatimComment: "Physical healing is fine now, just feeling really anxious in the evenings and having trouble sleeping even when the baby sleeps.",
+        patientCallRequested: false,
+        clinicianActions: [
+          {
+            id: "act-201",
+            author: "Sarah Jenkins, RN",
+            timestamp: "2026-11-28T17:15:00-05:00",
+            nurseMessage: "Thank you for sharing how you are feeling, Elena. Evening anxiety is very common around week 3. I've shared our postpartum mood & sleep resource below—we can also set up a supportive chat if you'd like.",
+            assignedResourceIds: ["res-3"],
+            callRequestedByClinician: false
+          }
+        ]
+      },
+      {
+        id: "qr-maya-01",
+        patientId: "patient-maya-lin",
+        submissionType: "Scheduled Check-In",
+        checkpointLabel: "Day 3 Check-In",
+        authored: "2026-11-18T09:15:00-05:00",
+        status: "reviewed",
+        selectedTags: ["Feeding", "Physical & Pain"],
+        answers: {
+          painScore: 3,
+          incisionConcern: false,
+          bleedingIncrease: false,
+          persistentHeadache: false,
+          visionChanges: false,
+          chestPainBreathing: false,
+          heavyBleedingPad: false,
+          moodScore: 4,
+          feedingConcern: true
+        },
+        verbatimComment: "Mild cramping when nursing and a bit sore latching on the left side, otherwise resting okay.",
+        patientCallRequested: false,
+        clinicianActions: [
+          {
+            id: "act-101",
+            author: "Sarah Jenkins, RN",
+            timestamp: "2026-11-18T11:20:00-05:00",
+            nurseMessage: "Hi Maya! Mild uterine cramping while nursing is normal in week 1. I've shared our lactation positioning guide and Health811 direct link below—let us know if soreness persists.",
+            assignedResourceIds: ["res-1", "res-4"],
+            callRequestedByClinician: false
+          }
+        ]
+      }
+    ];
+
+    function App() {
+      // Auth & Top View Navigation
+      const [authPortal, setAuthPortal] = useState("patient");
+      const [authMode, setAuthMode] = useState("login");
+      const [showPassword, setShowPassword] = useState(false);
+      const [emailInput, setEmailInput] = useState("maya.lin@example.com");
+      const [passwordInput, setPasswordInput] = useState("••••••••••••");
+      const [activeView, setActiveView] = useState("auth"); // 'auth' | 'patient-register' | 'patient-app' | 'clinician-app'
+
+      // Shared App Data
+      const [patients, setPatients] = useState(INITIAL_PATIENTS);
+      const [activePatientId, setActivePatientId] = useState("patient-maya-lin");
+      const [responses, setResponses] = useState(INITIAL_RESPONSES);
+      const [questionnaire, setQuestionnaire] = useState(DEFAULT_QUESTIONNAIRE);
+      const [resources, setResources] = useState(DEFAULT_RESOURCES);
+
+      // Patient Registration Form
+      const [regForm, setRegForm] = useState({
+        name: "",
+        dob: "1997-08-22",
+        deliveryDate: "2026-11-22",
+        deliveryType: "C-Section",
+        phone: "(519) 555-0192",
+        consent: true
+      });
+
+      // --- MOTHER VIEW STATES ---
+      const [motherScreen, setMotherScreen] = useState("home"); // 'home' | 'full-checkin'
+      const [quickConcernText, setQuickConcernText] = useState("");
+      const [selectedTags, setSelectedTags] = useState([]);
+      const [quickCallRequested, setQuickCallRequested] = useState(false);
+      const [fullFormAnswers, setFullFormAnswers] = useState({
+        painScore: 6,
+        incisionConcern: false,
+        bleedingIncrease: false,
+        persistentHeadache: true,
+        visionChanges: false,
+        chestPainBreathing: false,
+        heavyBleedingPad: false,
+        moodScore: 2,
+        feedingConcern: false
+      });
+      const [fullFormComment, setFullFormComment] = useState(
+        "The pain has been getting worse over the last two days, especially when I stand up, and I have had a mild headache since yesterday."
+      );
+      const [fullFormCallRequested, setFullFormCallRequested] = useState(false);
+      const [expandedVisitId, setExpandedVisitId] = useState("qr-maya-01");
+      const [showEmergencyModal, setShowEmergencyModal] = useState(false);
+
+      // --- CLINICIAN VIEW STATES ---
+      const [clinicianTab, setClinicianTab] = useState("inbox"); // 'inbox' | 'patient-chart' | 'clinic-setup'
+      const [selectedResponseId, setSelectedResponseId] = useState("qr-priya-01");
+      const [selectedChartPatientId, setSelectedChartPatientId] = useState("patient-maya-lin");
+      const [nurseNoteDraft, setNurseNoteDraft] = useState("");
+      const [selectedResourceIds, setSelectedResourceIds] = useState(["res-1", "res-2"]);
+
+      // Clinic One-Time Setup
+      const [newQuestionLabel, setNewQuestionLabel] = useState("");
+      const [newQuestionSection, setNewQuestionSection] = useState("physical");
+      const [newResource, setNewResource] = useState({ category: "Physical Recovery", title: "", summary: "", url: "https://www.canada.ca" });
+      const [toast, setToast] = useState(null);
+
+      const triggerToast = (msg) => {
+        setToast(msg);
+        setTimeout(() => setToast(null), 3500);
+      };
+
+      const activePatient = patients.find((p) => p.id === activePatientId) || patients[0];
+      const patientResponses = useMemo(
+        () =>
+          responses
+            .filter((r) => r.patientId === activePatient.id)
+            .sort((a, b) => new Date(b.authored) - new Date(a.authored)),
+        [responses, activePatient]
+      );
+
+      const patientAssignedResources = useMemo(() => {
+        const ids = new Set();
+        patientResponses.forEach((r) =>
+          r.clinicianActions.forEach((a) =>
+            a.assignedResourceIds.forEach((id) => ids.add(id))
+          )
+        );
+        return resources.filter((res) => ids.has(res.id));
+      }, [patientResponses, resources]);
+
+      const hasUrgentRedFlag = useMemo(() => {
+        for (const sec of questionnaire.sections) {
+          for (const q of sec.questions) {
+            if (q.urgent && fullFormAnswers[q.id] === true) return true;
+          }
+        }
+        return false;
+      }, [questionnaire, fullFormAnswers]);
+
+      // --- AUTH HANDLERS ---
+      const switchPortal = (portal) => {
+        setAuthPortal(portal);
+        setAuthMode("login");
+        setEmailInput(portal === "patient" ? "maya.lin@example.com" : "s.jenkins@grhosp.on.ca");
+      };
+
+      const handleAuthSubmit = (e) => {
+        e.preventDefault();
+        if (authPortal === "clinician") {
+          setActiveView("clinician-app");
+          setClinicianTab("inbox");
+          triggerToast("Signed in as Sarah Jenkins, RN");
+        } else {
+          if (authMode === "signup") {
+            setActiveView("patient-register");
+          } else {
+            setActivePatientId("patient-maya-lin");
+            setMotherScreen("home");
+            setActiveView("patient-app");
+          }
+        }
+      };
+
+      const handleCompleteRegistration = (e) => {
+        e.preventDefault();
+        if (!regForm.name.trim()) return;
+        const firstName = regForm.name.trim().split(" ")[0];
+        const newId = "patient-" + Date.now();
+        const newPat = {
+          id: newId,
+          email: emailInput,
+          name: firstName,
+          fullName: regForm.name.trim(),
+          dob: regForm.dob,
+          deliveryDate: regForm.deliveryDate,
+          postpartumDay: 7,
+          deliveryType: regForm.deliveryType,
+          phone: regForm.phone,
+          clinicName: "Grand River Postpartum Clinic",
+          pingActive: true,
+          pingMessage: `Sarah Jenkins, RN invited you to complete your Day 7 check-in`
+        };
+        setPatients((prev) => [newPat, ...prev]);
+        setActivePatientId(newId);
+        setMotherScreen("home");
+        setActiveView("patient-app");
+        triggerToast("Profile saved and connected to your care team.");
+      };
+
+      const toggleConcernTag = (tagLabel, isUrgentPill) => {
+        if (isUrgentPill) {
+          setShowEmergencyModal(true);
+          return;
+        }
+        setSelectedTags((prev) =>
+          prev.includes(tagLabel) ? prev.filter((t) => t !== tagLabel) : [...prev, tagLabel]
+        );
+      };
+
+      const handleQuickConcernSubmit = (e) => {
+        e.preventDefault();
+        if (!quickConcernText.trim() && selectedTags.length === 0) {
+          triggerToast("Type a concern or select a topic tag first.");
+          return;
+        }
+        const latestPrev = patientResponses[0];
+        const baseAnswers = latestPrev
+          ? { ...latestPrev.answers }
+          : {
+              painScore: 2,
+              incisionConcern: false,
+              bleedingIncrease: false,
+              persistentHeadache: false,
+              visionChanges: false,
+              chestPainBreathing: false,
+              heavyBleedingPad: false,
+              moodScore: 4,
+              feedingConcern: false
+            };
+
+        const updatedAnswers = {
+          ...baseAnswers,
+          persistentHeadache: selectedTags.includes("Headache / BP") ? true : baseAnswers.persistentHeadache,
+          feedingConcern: selectedTags.includes("Feeding") ? true : baseAnswers.feedingConcern
+        };
+
+        const newResp = {
+          id: "qr-" + Date.now(),
+          patientId: activePatient.id,
+          submissionType: "New Concern",
+          checkpointLabel: `Day ${activePatient.postpartumDay} • New Concern`,
+          authored: new Date().toISOString(),
+          status: "awaiting-review",
+          selectedTags: [...selectedTags],
+          answers: updatedAnswers,
+          verbatimComment:
+            quickConcernText.trim() || `Shared update regarding: ${selectedTags.join(", ")}`,
+          patientCallRequested: quickCallRequested,
+          clinicianActions: []
+        };
+
+        setResponses((prev) => [newResp, ...prev]);
+        setQuickConcernText("");
+        setSelectedTags([]);
+        setQuickCallRequested(false);
+        setExpandedVisitId(newResp.id);
+        setSelectedResponseId(newResp.id);
+        triggerToast("Sent to your care team — awaiting nurse review.");
+      };
+
+      const handleFullCheckInSubmit = (e) => {
+        e.preventDefault();
+        if (hasUrgentRedFlag) {
+          setShowEmergencyModal(true);
+          return;
+        }
+        const autoTags = [];
+        if (fullFormAnswers.painScore >= 4 || fullFormAnswers.incisionConcern || fullFormAnswers.bleedingIncrease) {
+          autoTags.push("Physical & Pain");
+        }
+        if (fullFormAnswers.persistentHeadache) autoTags.push("Headache / BP");
+        if (fullFormAnswers.moodScore <= 3) autoTags.push("Mood & Rest");
+        if (fullFormAnswers.feedingConcern) autoTags.push("Feeding");
+
+        const newResp = {
+          id: "qr-" + Date.now(),
+          patientId: activePatient.id,
+          submissionType: "Scheduled Check-In",
+          checkpointLabel: `Day ${activePatient.postpartumDay} Check-In`,
+          authored: new Date().toISOString(),
+          status: "awaiting-review",
+          selectedTags: autoTags,
+          answers: { ...fullFormAnswers },
+          verbatimComment: fullFormComment.trim() || "Completed scheduled recovery check-in.",
+          patientCallRequested: fullFormCallRequested,
+          clinicianActions: []
+        };
+
+        setResponses((prev) => [newResp, ...prev]);
+        setPatients((prev) =>
+          prev.map((p) => (p.id === activePatient.id ? { ...p, pingActive: false } : p))
+        );
+        setMotherScreen("home");
+        setExpandedVisitId(newResp.id);
+        setSelectedResponseId(newResp.id);
+        triggerToast("Day " + activePatient.postpartumDay + " check-in submitted to your care team.");
+      };
+
+      const handleClinicianAction = (responseId, { requestCall }) => {
+        const resp = responses.find((r) => r.id === responseId);
+        if (!resp) return;
+        const pat = patients.find((p) => p.id === resp.patientId) || patients[0];
+        const action = {
+          id: "act-" + Date.now(),
+          author: "Sarah Jenkins, RN",
+          timestamp: new Date().toISOString(),
+          nurseMessage:
+            nurseNoteDraft.trim() ||
+            (requestCall
+              ? `Hi ${pat.name}, I reviewed your latest update and would like to give you a quick checkup call to go over your symptoms together.`
+              : `Hi ${pat.name}, thank you for checking in. I have shared helpful recovery guides below for what you are experiencing.`),
+          assignedResourceIds: [...selectedResourceIds],
+          callRequestedByClinician: requestCall
+        };
+        setResponses((prev) =>
+          prev.map((r) =>
+            r.id === responseId
+              ? {
+                  ...r,
+                  status: requestCall ? "call-requested" : "reviewed",
+                  clinicianActions: [...r.clinicianActions, action]
+                }
+              : r
+          )
+        );
+        setNurseNoteDraft("");
+        triggerToast(
+          requestCall
+            ? `Checkup call requested for ${pat.fullName}.`
+            : `Message & resources sent to ${pat.fullName}.`
+        );
+      };
+
+      const computeChanges = (currentResp) => {
+        const patResps = responses
+          .filter((r) => r.patientId === currentResp.patientId)
+          .sort((a, b) => new Date(a.authored) - new Date(b.authored));
+        const idx = patResps.findIndex((r) => r.id === currentResp.id);
+        if (idx <= 0) return [];
+        const prev = patResps[idx - 1];
+        const changes = [];
+        if (currentResp.answers.painScore !== prev.answers.painScore) {
+          const dir = currentResp.answers.painScore > prev.answers.painScore ? "Pain increased" : "Pain decreased";
+          changes.push({
+            label: dir,
+            detail: `Previously ${prev.answers.painScore}/10 → Now ${currentResp.answers.painScore}/10`
+          });
+        }
+        if (currentResp.answers.moodScore !== prev.answers.moodScore) {
+          const dir = currentResp.answers.moodScore < prev.answers.moodScore ? "Well-being lowered" : "Well-being improved";
+          changes.push({
+            label: dir,
+            detail: `Previously ${prev.answers.moodScore}/5 → Now ${currentResp.answers.moodScore}/5`
+          });
+        }
+        if (currentResp.answers.persistentHeadache && !prev.answers.persistentHeadache) {
+          changes.push({
+            label: "New persistent headache",
+            detail: "Previously No → Now Yes"
+          });
+        }
+        if (currentResp.answers.incisionConcern && !prev.answers.incisionConcern) {
+          changes.push({
+            label: "New incision/perineal concern",
+            detail: "Previously No → Now Yes"
+          });
+        }
+        if (currentResp.answers.bleedingIncrease && !prev.answers.bleedingIncrease) {
+          changes.push({
+            label: "New bleeding increase",
+            detail: "Previously No → Now Yes"
+          });
+        }
+        return changes;
+      };
+
+      const handleAddQuestion = (e) => {
+        e.preventDefault();
+        if (!newQuestionLabel.trim()) return;
+        const newQ = { id: "custom_" + Date.now(), label: newQuestionLabel.trim(), type: "boolean" };
+        setQuestionnaire((prev) => ({
+          ...prev,
+          sections: prev.sections.map((s) =>
+            s.id === newQuestionSection ? { ...s, questions: [...s.questions, newQ] } : s
+          )
+        }));
+        setNewQuestionLabel("");
+        triggerToast("Added question to clinic's standard check-in form.");
+      };
+
+      const handleAddResource = (e) => {
+        e.preventDefault();
+        if (!newResource.title.trim()) return;
+        const item = { id: "res-" + Date.now(), ...newResource };
+        setResources((prev) => [...prev, item]);
+        setNewResource({ category: "Physical Recovery", title: "", summary: "", url: "https://www.canada.ca" });
+        triggerToast("Added resource to clinic library.");
+      };
+
+      // --- TOP DEMO SWITCHER BAR ---
+      const DemoSwitcherBar = () => (
+        <div className="bg-[#eef1fa] text-[#17224d] px-4 py-1.5 text-xs flex flex-wrap items-center justify-between gap-2 border-b border-[#d5dceb] sticky top-0 z-40">
+          <div className="flex items-center gap-2">
+            <span className="bg-white text-[#17224d] border border-[#d5dceb] px-2.5 py-0.5 rounded-[6px] font-semibold text-[11px]">
+              Demo Switcher
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => { switchPortal("patient"); setActiveView("auth"); }}
+              className={`px-2.5 py-1 rounded-[6px] font-medium transition ${activeView === "auth" && authPortal === "patient" ? "bg-[#17224d] text-white" : "bg-white hover:bg-[#e5e9f5] text-[#17224d] border border-[#d5dceb]"}`}
+            >
+              1. Patient Login
+            </button>
+            <button
+              onClick={() => { setActivePatientId("patient-maya-lin"); setMotherScreen("home"); setActiveView("patient-app"); }}
+              className={`px-2.5 py-1 rounded-[6px] font-medium transition ${activeView === "patient-app" ? "bg-[#17224d] text-white" : "bg-white hover:bg-[#e5e9f5] text-[#17224d] border border-[#d5dceb]"}`}
+            >
+              2. Mother Portal
+            </button>
+            <button
+              onClick={() => { switchPortal("clinician"); setActiveView("auth"); }}
+              className={`px-2.5 py-1 rounded-[6px] font-medium transition ${activeView === "auth" && authPortal === "clinician" ? "bg-[#17224d] text-white" : "bg-white hover:bg-[#e5e9f5] text-[#17224d] border border-[#d5dceb]"}`}
+            >
+              3. Clinician Login
+            </button>
+            <button
+              onClick={() => setActiveView("clinician-app")}
+              className={`px-2.5 py-1 rounded-[6px] font-medium transition ${activeView === "clinician-app" ? "bg-[#17224d] text-white" : "bg-white hover:bg-[#e5e9f5] text-[#17224d] border border-[#d5dceb]"}`}
+            >
+              4. Clinician Portal
+            </button>
+          </div>
+        </div>
+      );
+
+      // --- SHARED FIGMA-CONSISTENT HEADER & FOOTER FOR INNER PORTALS ---
+      const PortalHeader = ({ portalLabel, rightSlot }) => (
+        <header className="bg-[#f6f8fe] border-b border-[#e5e9f5] px-6 md:px-14 py-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <span className="text-[21px] font-bold tracking-tight text-[#17224d]">
+              PCMaternal
+            </span>
+            <span className="h-4 w-px bg-[#d8dfee]"></span>
+            <span className="text-xs text-[#6b7694] font-normal">
+              {portalLabel}
+            </span>
+          </div>
+          <div className="flex items-center gap-4">
+            <span className="text-xs text-[#6b7694] hidden md:inline">Navigating maternity your way.</span>
+            {rightSlot}
+          </div>
+        </header>
+      );
+
+      const PortalFooter = () => (
+        <footer className="bg-[#f6f8fe] border-t border-[#e5e9f5] px-6 md:px-14 py-4 flex items-center justify-between text-xs text-[#6b7694] mt-auto">
+          <span>© 2026 PCMaternal. All rights reserved.</span>
+          <div className="flex gap-6">
+            <span className="hover:text-[#17224d] cursor-pointer">Privacy policy</span>
+            <span className="hover:text-[#17224d] cursor-pointer">Terms of use</span>
+          </div>
+        </footer>
+      );
+
+      // =========================================================================
+      // VIEW 1: PIXEL-FAITHFUL FIGMA LOGIN / SIGN-UP (UI FrameWorks.zip)
+      // =========================================================================
+      if (activeView === "auth") {
+        const isPatient = authPortal === "patient";
+        const isSignup = authMode === "signup";
+        return (
+          <div className="min-h-screen flex flex-col">
+            <DemoSwitcherBar />
+            <div className={`flex-1 flex flex-col justify-between ${isPatient ? "patient-bg" : "clinician-bg"}`}>
+              <header className="bg-[#f6f8fe] px-6 md:px-14 py-4 flex items-center justify-between">
+                <div className="flex items-center gap-4">
+                  <span className="text-[21px] font-bold tracking-tight text-[#17224d]">
+                    PCMaternal
+                  </span>
+                  <span className="h-4 w-px bg-[#d8dfee]"></span>
+                  <span className="text-xs text-[#6b7694] font-normal">
+                    {isPatient ? "Patient portal" : "Clinician portal"}
+                  </span>
+                </div>
+                <span className="text-xs text-[#6b7694]">Navigating maternity your way.</span>
+              </header>
+
+              <main className="flex-1 flex flex-col items-center justify-center px-4 py-10">
+                <div
+                  className={`w-full max-w-[448px] rounded-[20px] p-9 transition-all ${
+                    isPatient
+                      ? "bg-transparent border border-[#17224d]"
+                      : "bg-white border border-[#e5e9f5] shadow-[0_2px_12px_rgba(23,34,77,0.03)]"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3 mb-6">
+                    <div>
+                      <span
+                        className={`inline-block text-[10px] font-bold tracking-[0.06em] uppercase px-2.5 py-1 rounded-[6px] mb-3.5 ${
+                          isPatient
+                            ? isSignup
+                              ? "bg-white text-[#17224d]"
+                              : "bg-transparent text-[#17224d] border border-[#17224d]"
+                            : "bg-[#eef1fa] text-[#17224d]"
+                        }`}
+                      >
+                        {isPatient ? "PATIENT PORTAL" : "CLINICIAN PORTAL"}
+                      </span>
+                      <h1 className="text-[28px] leading-[1.15] font-bold text-[#17224d] tracking-tight">
+                        {isSignup ? "Welcome" : "Welcome back"}
+                      </h1>
+                      <p className="text-[13px] mt-1.5 text-[#66718e]">
+                        {!isSignup
+                          ? "Sign in to manage your care, your way."
+                          : isPatient
+                          ? "Create your account to manage your care, your way."
+                          : "Create your pathway to your patients"}
+                      </p>
+                    </div>
+                    <div className="pt-0.5">
+                      <PCMaternalLogo size={68} />
+                    </div>
+                  </div>
+
+                  <form onSubmit={handleAuthSubmit} className="space-y-4">
+                    <div>
+                      <label className="block text-[13px] font-medium text-[#17224d] mb-1.5">
+                        Email address
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        value={emailInput}
+                        onChange={(e) => setEmailInput(e.target.value)}
+                        placeholder="you@example.com"
+                        className={`w-full h-[44px] px-3.5 rounded-[8px] text-[13px] outline-none transition ${
+                          isPatient
+                            ? "bg-transparent border border-[#17224d] text-[#17224d] placeholder-[#66718e] focus:bg-white/20"
+                            : "bg-white border border-[#d5dceb] text-[#17224d] placeholder-[#8c96b0] focus:border-[#17224d]"
+                        }`}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[13px] font-medium text-[#17224d] mb-1.5">
+                        Password
+                      </label>
+                      <div className="relative">
+                        <input
+                          type={showPassword ? "text" : "password"}
+                          required
+                          value={passwordInput}
+                          onChange={(e) => setPasswordInput(e.target.value)}
+                          placeholder="Enter your password"
+                          className={`w-full h-[44px] px-3.5 pr-14 rounded-[8px] text-[13px] outline-none transition ${
+                            isPatient
+                              ? "bg-transparent border border-[#17224d] text-[#17224d] placeholder-[#66718e] focus:bg-white/20"
+                              : "bg-white border border-[#d5dceb] text-[#17224d] placeholder-[#8c96b0] focus:border-[#17224d]"
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword(!showPassword)}
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#17224d] hover:underline"
+                        >
+                          {showPassword ? "Hide" : "Show"}
+                        </button>
+                      </div>
+                    </div>
+
+                    {isSignup && isPatient && (
+                      <div>
+                        <label className="block text-[13px] font-medium text-[#17224d] mb-1.5">
+                          Re-enter your Password
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showPassword ? "text" : "password"}
+                            required
+                            defaultValue={passwordInput}
+                            placeholder="Enter your password"
+                            className="w-full h-[44px] px-3.5 pr-14 rounded-[8px] text-[13px] bg-transparent border border-[#17224d] text-[#17224d] placeholder-[#66718e] outline-none focus:bg-white/20"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword(!showPassword)}
+                            className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#17224d] hover:underline"
+                          >
+                            {showPassword ? "Hide" : "Show"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {!isSignup && (
+                      <div className="flex items-center justify-between text-xs pt-0.5">
+                        <label className="flex items-center gap-2 text-[#66718e] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            className={`w-4 h-4 rounded-[4px] ${
+                              isPatient ? "accent-[#17224d] bg-white" : "accent-[#17224d] border-[#d5dceb]"
+                            }`}
+                          />
+                          <span>Remember me</span>
+                        </label>
+                        <span className="font-semibold text-[#17224d] cursor-pointer hover:underline">
+                          Forgot password?
+                        </span>
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      className="w-full h-[46px] bg-[#17224d] hover:bg-[#1f2e66] text-white font-semibold text-[13px] rounded-[8px] transition mt-2"
+                    >
+                      {isSignup ? "Create Account" : "Sign in"}
+                    </button>
+                  </form>
+
+                  <div className="mt-6 text-center text-xs text-[#66718e]">
+                    {!isSignup ? (
+                      <>
+                        New to PCMaternal?{" "}
+                        <button
+                          type="button"
+                          onClick={() => setAuthMode("signup")}
+                          className="font-bold text-[#17224d] hover:underline"
+                        >
+                          Create an account
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        {isPatient ? "Already an User? " : "Already have an Account? "}
+                        <button
+                          type="button"
+                          onClick={() => setAuthMode("login")}
+                          className="font-bold text-[#17224d] hover:underline"
+                        >
+                          Sign In
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-4 text-center text-xs text-[#66718e]">
+                  Trouble signing in?{" "}
+                  <span className="font-semibold text-[#17224d] cursor-pointer hover:underline">
+                    Contact support
+                  </span>
+                </div>
+              </main>
+
+              <PortalFooter />
+            </div>
+          </div>
+        );
+      }
+
+      // =========================================================================
+      // VIEW 2: FIRST-TIME MOTHER REGISTRATION (MATCHING FIGMA CARD SYSTEM)
+      // =========================================================================
+      if (activeView === "patient-register") {
+        return (
+          <div className="min-h-screen flex flex-col patient-bg">
+            <DemoSwitcherBar />
+            <PortalHeader portalLabel="Patient portal" />
+            <main className="flex-1 flex items-center justify-center px-4 py-10">
+              <div className="w-full max-w-[520px] bg-white/90 backdrop-blur-md rounded-[20px] border border-[#17224d]/30 shadow-sm p-9">
+                <div className="flex items-start justify-between gap-4 mb-6">
+                  <div>
+                    <span className="inline-block text-[10px] font-bold uppercase tracking-[0.06em] bg-[#eef1fa] text-[#17224d] px-2.5 py-1 rounded-[6px] mb-3">
+                      ONE-TIME REGISTRATION
+                    </span>
+                    <h1 className="text-[26px] leading-tight font-bold text-[#17224d]">
+                      Complete Your Profile
+                    </h1>
+                    <p className="text-[13px] text-[#66718e] mt-1">
+                      Fill this in once so your care team has your delivery details ready.
+                    </p>
+                  </div>
+                  <PCMaternalLogo size={60} />
+                </div>
+
+                <form onSubmit={handleCompleteRegistration} className="space-y-4">
+                  <div>
+                    <label className="block text-[13px] font-medium text-[#17224d] mb-1.5">Full Name</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g., Hannah Brooks"
+                      value={regForm.name}
+                      onChange={(e) => setRegForm({ ...regForm, name: e.target.value })}
+                      className="w-full h-[44px] px-3.5 border border-[#d5dceb] rounded-[8px] text-[13px] bg-white text-[#17224d] outline-none focus:border-[#17224d]"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-[13px] font-medium text-[#17224d] mb-1.5">Delivery Date</label>
+                      <input
+                        type="date"
+                        required
+                        value={regForm.deliveryDate}
+                        onChange={(e) => setRegForm({ ...regForm, deliveryDate: e.target.value })}
+                        className="w-full h-[44px] px-3.5 border border-[#d5dceb] rounded-[8px] text-[13px] bg-white text-[#17224d] outline-none focus:border-[#17224d]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[13px] font-medium text-[#17224d] mb-1.5">Delivery Type</label>
+                      <select
+                        value={regForm.deliveryType}
+                        onChange={(e) => setRegForm({ ...regForm, deliveryType: e.target.value })}
+                        className="w-full h-[44px] px-3.5 border border-[#d5dceb] rounded-[8px] text-[13px] bg-white text-[#17224d] outline-none focus:border-[#17224d]"
+                      >
+                        <option>Vaginal Delivery</option>
+                        <option>C-Section</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[13px] font-medium text-[#17224d] mb-1.5">Phone Number (for checkup calls)</label>
+                    <input
+                      type="tel"
+                      required
+                      value={regForm.phone}
+                      onChange={(e) => setRegForm({ ...regForm, phone: e.target.value })}
+                      className="w-full h-[44px] px-3.5 border border-[#d5dceb] rounded-[8px] text-[13px] bg-white text-[#17224d] outline-none focus:border-[#17224d]"
+                    />
+                  </div>
+                  <div className="bg-[#f4f6fd] p-3.5 rounded-[10px] border border-[#e5e9f5] text-xs text-[#66718e]">
+                    <label className="flex items-start gap-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        required
+                        checked={regForm.consent}
+                        onChange={(e) => setRegForm({ ...regForm, consent: e.target.checked })}
+                        className="mt-0.5 accent-[#17224d]"
+                      />
+                      <span>
+                        I agree to share my check-in responses with my care team at Grand River Postpartum Clinic. I understand this portal is not monitored 24/7 for emergencies.
+                      </span>
+                    </label>
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full h-[46px] bg-[#17224d] hover:bg-[#1f2e66] text-white font-semibold rounded-[8px] text-[13px] transition mt-2"
+                  >
+                    Continue to My Portal
+                  </button>
+                </form>
+              </div>
+            </main>
+            <PortalFooter />
+          </div>
+        );
+      }
+
+      // =========================================================================
+      // VIEW 3: MOTHER PORTAL (UNIFIED FIGMA DESIGN SYSTEM)
+      // =========================================================================
+      if (activeView === "patient-app") {
+        // --- SUB-VIEW 3B: FULL-SCREEN CLINIC CHECK-IN FORM ---
+        if (motherScreen === "full-checkin") {
+          return (
+            <div className="min-h-screen flex flex-col app-surface-mother text-[#17224d]">
+              <DemoSwitcherBar />
+              <PortalHeader
+                portalLabel="Patient portal"
+                rightSlot={
+                  <button
+                    type="button"
+                    onClick={() => setMotherScreen("home")}
+                    className="text-xs font-semibold text-[#17224d] bg-white border border-[#d5dceb] hover:bg-[#eef1fa] px-3.5 py-1.5 rounded-[8px] transition"
+                  >
+                    ← Back to Home
+                  </button>
+                }
+              />
+
+              <main className="flex-1 max-w-3xl mx-auto w-full px-6 py-8">
+                <div className="mb-6 flex items-center justify-between">
+                  <div>
+                    <span className="inline-block text-[10px] font-bold uppercase tracking-[0.06em] bg-[#eef1fa] text-[#17224d] px-2.5 py-1 rounded-[6px] mb-2">
+                      POSTPARTUM DAY {activePatient.postpartumDay} CHECK-IN
+                    </span>
+                    <h1 className="text-2xl font-bold text-[#17224d]">
+                      Recovery Check-In Questionnaire
+                    </h1>
+                    <p className="text-xs text-[#66718e] mt-1">{activePatient.clinicName}</p>
+                  </div>
+                  <PCMaternalLogo size={52} />
+                </div>
+
+                <form onSubmit={handleFullCheckInSubmit} className="space-y-5">
+                  {questionnaire.sections.map((sec) => (
+                    <div key={sec.id} className="bg-white rounded-[20px] border border-[#e5e9f5] p-6 shadow-[0_2px_10px_rgba(23,34,77,0.02)] space-y-4">
+                      <h2 className="text-sm font-bold text-[#17224d] border-b border-[#e5e9f5] pb-2.5">
+                        {sec.title}
+                      </h2>
+                      <div className="space-y-3">
+                        {sec.questions.map((q) => (
+                          <div
+                            key={q.id}
+                            className={`p-4 rounded-[12px] border transition ${
+                              q.urgent && fullFormAnswers[q.id]
+                                ? "bg-amber-50/70 border-amber-300"
+                                : "bg-[#f6f8fe] border-[#e5e9f5]"
+                            }`}
+                          >
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              <label className="text-[13px] font-medium text-[#17224d]">{q.label}</label>
+                              {q.type === "boolean" && (
+                                <div className="flex gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => setFullFormAnswers({ ...fullFormAnswers, [q.id]: false })}
+                                    className={`px-4 py-1.5 rounded-[8px] text-xs font-semibold border transition ${
+                                      fullFormAnswers[q.id] === false
+                                        ? "bg-[#17224d] text-white border-[#17224d]"
+                                        : "bg-white text-[#66718e] border-[#d5dceb] hover:bg-[#eef1fa]"
+                                    }`}
+                                  >
+                                    No
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setFullFormAnswers({ ...fullFormAnswers, [q.id]: true })}
+                                    className={`px-4 py-1.5 rounded-[8px] text-xs font-semibold border transition ${
+                                      fullFormAnswers[q.id] === true
+                                        ? "bg-amber-600 text-white border-amber-600"
+                                        : "bg-white text-[#66718e] border-[#d5dceb] hover:bg-[#eef1fa]"
+                                    }`}
+                                  >
+                                    Yes
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            {q.urgent && fullFormAnswers[q.id] && (
+                              <div className="mt-3 pt-2.5 border-t border-amber-200/80 text-xs text-[#17224d] leading-relaxed">
+                                If you are experiencing this right now, it is safest to get checked in person today (call <strong>911</strong> or visit urgent care), as this portal is not monitored 24/7.
+                              </div>
+                            )}
+
+                            {q.type === "scale" && (
+                              <div className="mt-3 flex items-center gap-4">
+                                <input
+                                  type="range"
+                                  min={q.min}
+                                  max={q.max}
+                                  value={fullFormAnswers[q.id]}
+                                  onChange={(e) =>
+                                    setFullFormAnswers({ ...fullFormAnswers, [q.id]: Number(e.target.value) })
+                                  }
+                                  className="w-full accent-[#17224d]"
+                                />
+                                <span className="text-sm font-bold text-[#17224d] w-12 text-right">
+                                  {fullFormAnswers[q.id]}/{q.max}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+
+                  <div className="bg-white rounded-[20px] border border-[#e5e9f5] p-6 shadow-[0_2px_10px_rgba(23,34,77,0.02)] space-y-3">
+                    <label className="block text-sm font-bold text-[#17224d]">
+                      Anything else you want your nurse to know?
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={fullFormComment}
+                      onChange={(e) => setFullFormComment(e.target.value)}
+                      placeholder="Describe how you're feeling in your own words..."
+                      className="w-full p-3.5 border border-[#d5dceb] rounded-[10px] text-[13px] text-[#17224d] focus:border-[#17224d] outline-none"
+                    />
+                    <label className="flex items-center gap-2.5 pt-1 cursor-pointer text-[13px] text-[#66718e]">
+                      <input
+                        type="checkbox"
+                        checked={fullFormCallRequested}
+                        onChange={(e) => setFullFormCallRequested(e.target.checked)}
+                        className="rounded border-[#d5dceb] accent-[#17224d]"
+                      />
+                      <span>I would appreciate a quick checkup call if my nurse thinks it is helpful</span>
+                    </label>
+                  </div>
+
+                  {hasUrgentRedFlag && (
+                    <div className="bg-[#eef1fa] border border-[#d5dceb] text-[#17224d] p-4 rounded-[14px] text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="leading-relaxed">
+                        <strong>A quick care note:</strong> One of your answers is best evaluated in person right away rather than waiting for a portal reply.
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowEmergencyModal(true)}
+                        className="shrink-0 bg-[#17224d] hover:bg-[#1f2e66] text-white font-semibold px-4 py-2 rounded-[8px] transition"
+                      >
+                        See Care Options
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between pt-2 pb-10">
+                    <button
+                      type="button"
+                      onClick={() => setMotherScreen("home")}
+                      className="px-5 py-2.5 rounded-[8px] text-xs font-semibold text-[#66718e] bg-white border border-[#d5dceb] hover:bg-[#eef1fa] transition"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-7 py-3 rounded-[8px] text-[13px] font-semibold text-white bg-[#17224d] hover:bg-[#1f2e66] transition"
+                    >
+                      {hasUrgentRedFlag ? "Review Immediate Care Options" : "Submit Check-In"}
+                    </button>
+                  </div>
+                </form>
+              </main>
+
+              <PortalFooter />
+
+              {showEmergencyModal && (
+                <div className="fixed inset-0 bg-[#17224d]/35 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+                  <div className="bg-white max-w-md w-full rounded-[20px] border border-[#e5e9f5] p-7 shadow-xl space-y-4">
+                    <div className="inline-flex items-center gap-2 bg-[#eef1fa] text-[#17224d] px-3 py-1 rounded-[6px] text-[10px] font-bold uppercase tracking-[0.06em]">
+                      <span>IMMEDIATE CARE GUIDANCE</span>
+                    </div>
+                    <h2 className="text-xl font-bold text-[#17224d]">
+                      Take a breath — let's get you supported right away
+                    </h2>
+                    <p className="text-[13px] text-[#66718e] leading-relaxed">
+                      You selected a symptom that is safest to have checked in person today. Because <strong className="text-[#17224d]">this portal is not monitored 24/7</strong>, we don't want you waiting on a message reply.
+                    </p>
+                    <p className="text-xs text-[#66718e] bg-[#f6f8fe] border border-[#e5e9f5] rounded-[10px] p-3.5 leading-relaxed">
+                      If you are experiencing these symptoms right now, please call <strong className="text-[#17224d]">911</strong>, visit your nearest Emergency Department, or speak with a registered nurse 24/7 at <strong className="text-[#17224d]">Ontario Health811 (811)</strong>.
+                    </p>
+                    <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+                      <a
+                        href="tel:911"
+                        className="flex-1 bg-[#17224d] hover:bg-[#1f2e66] text-white text-center font-semibold py-2.5 rounded-[8px] text-xs transition"
+                      >
+                        Call 911
+                      </a>
+                      <a
+                        href="tel:811"
+                        className="flex-1 bg-[#4b7c94] hover:bg-[#3d687d] text-white text-center font-semibold py-2.5 rounded-[8px] text-xs transition"
+                      >
+                        Call Health811 (811)
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setShowEmergencyModal(false)}
+                        className="px-4 py-2.5 bg-white border border-[#d5dceb] rounded-[8px] text-xs font-semibold text-[#17224d] hover:bg-[#f6f8fe] transition"
+                      >
+                        Go Back
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        }
+
+        // --- SUB-VIEW 3A: BALANCED MOTHER PORTAL ---
+        return (
+          <div className="min-h-screen flex flex-col app-surface-mother text-[#17224d]">
+            <DemoSwitcherBar />
+            {toast && (
+              <div className="fixed bottom-5 right-5 bg-[#17224d] text-white text-xs font-medium px-4 py-3 rounded-[10px] shadow-lg z-50">
+                {toast}
+              </div>
+            )}
+
+            <PortalHeader
+              portalLabel="Patient portal"
+              rightSlot={
+                <div className="flex items-center gap-3 text-xs">
+                  <span className="bg-[#eef1fa] text-[#17224d] font-bold px-3 py-1 rounded-[6px] text-[11px]">
+                    DAY {activePatient.postpartumDay} • {activePatient.deliveryType.toUpperCase()}
+                  </span>
+                  <button
+                    onClick={() => { switchPortal("patient"); setActiveView("auth"); }}
+                    className="text-[#17224d] font-semibold hover:underline"
+                  >
+                    Sign out
+                  </button>
+                </div>
+              }
+            />
+
+            {/* BALANCED 12-COLUMN GRID */}
+            <main className="flex-1 max-w-6xl mx-auto w-full px-6 md:px-10 py-8 grid lg:grid-cols-12 gap-7 items-start">
+              {/* LEFT / MAIN COLUMN (7 COLS) */}
+              <div className="lg:col-span-7 space-y-5">
+                {/* Figma-Styled Welcome & 6-Week Milestone Card */}
+                <div className="bg-white rounded-[20px] border border-[#e5e9f5] p-6 sm:p-7 shadow-[0_2px_12px_rgba(23,34,77,0.03)]">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <span className="inline-block text-[10px] font-bold uppercase tracking-[0.06em] bg-[#eef1fa] text-[#17224d] px-2.5 py-1 rounded-[6px] mb-3">
+                        PATIENT PORTAL • WEEK {Math.ceil(activePatient.postpartumDay / 7)} OF 6
+                      </span>
+                      <h1 className="text-[28px] leading-tight font-bold text-[#17224d] tracking-tight">
+                        Good morning, {activePatient.name}
+                      </h1>
+                      <p className="text-[13px] text-[#66718e] mt-1.5">
+                        Your care team at {activePatient.clinicName} is connected whenever you need support.
+                      </p>
+                    </div>
+                    <PCMaternalLogo size={60} />
+                  </div>
+
+                  {/* Recovery Milestone Pills */}
+                  <div className="mt-5 pt-4 border-t border-[#e5e9f5] grid grid-cols-3 gap-2.5 text-xs">
+                    <div className="bg-[#f6f8fe] border border-[#e5e9f5] rounded-[10px] px-3.5 py-2.5">
+                      <div className="text-[10px] uppercase tracking-[0.05em] text-[#66718e] font-bold">Day 3</div>
+                      <div className="font-semibold text-[#17224d] mt-0.5">✓ Completed</div>
+                    </div>
+                    <div className="bg-[#eef1fa] border border-[#17224d]/25 rounded-[10px] px-3.5 py-2.5">
+                      <div className="text-[10px] uppercase tracking-[0.05em] text-[#17224d] font-bold">Day 14</div>
+                      <div className="font-bold text-[#17224d] mt-0.5">
+                        {activePatient.pingActive ? "● Ready Now" : "✓ Submitted"}
+                      </div>
+                    </div>
+                    <div className="bg-[#f6f8fe]/60 border border-[#e5e9f5] rounded-[10px] px-3.5 py-2.5 text-[#66718e]">
+                      <div className="text-[10px] uppercase tracking-[0.05em] font-bold">Week 5</div>
+                      <div className="font-medium mt-0.5">Upcoming</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Scheduled Check-In Banner (if active) */}
+                {activePatient.pingActive && (
+                  <div className="bg-white border border-[#17224d]/30 rounded-[16px] p-5 shadow-[0_2px_10px_rgba(23,34,77,0.03)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#17224d] mt-1.5 shrink-0"></span>
+                      <div>
+                        <div className="text-[10px] font-bold text-[#17224d] uppercase tracking-[0.06em]">
+                          SCHEDULED CHECK-IN READY
+                        </div>
+                        <p className="text-[13px] font-semibold text-[#17224d] mt-0.5">
+                          {activePatient.pingMessage}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMotherScreen("full-checkin")}
+                      className="shrink-0 bg-[#17224d] hover:bg-[#1f2e66] text-white text-xs font-semibold px-4 py-2.5 rounded-[8px] transition"
+                    >
+                      Start Check-In →
+                    </button>
+                  </div>
+                )}
+
+                {/* "Share a New Concern Anytime" Card */}
+                <form
+                  onSubmit={handleQuickConcernSubmit}
+                  className="bg-white border border-[#e5e9f5] rounded-[20px] shadow-[0_2px_12px_rgba(23,34,77,0.03)] p-6 space-y-4 transition focus-within:border-[#17224d]/40"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-[0.05em] text-[#66718e]">
+                      Share a New Concern Anytime
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setMotherScreen("full-checkin")}
+                      className="text-xs font-semibold text-[#17224d] hover:underline"
+                    >
+                      Open full check-in form ↗
+                    </button>
+                  </div>
+
+                  {selectedTags.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {selectedTags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="inline-flex items-center gap-1.5 bg-[#eef1fa] text-[#17224d] border border-[#d5dceb] text-xs font-semibold px-3 py-1 rounded-[6px]"
+                        >
+                          <span>{tag}</span>
+                          <button
+                            type="button"
+                            onClick={() => toggleConcernTag(tag, false)}
+                            className="text-[#17224d] hover:opacity-70 font-bold"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <textarea
+                    rows={3}
+                    value={quickConcernText}
+                    onChange={(e) => setQuickConcernText(e.target.value)}
+                    placeholder="What's on your mind today? Describe any symptoms or questions..."
+                    className="w-full resize-none border border-[#d5dceb] rounded-[10px] p-3.5 bg-[#f6f8fe]/50 text-[13px] text-[#17224d] placeholder-[#8c96b0] focus:bg-white focus:border-[#17224d] outline-none transition"
+                  />
+
+                  <div className="pt-0.5">
+                    <div className="text-[11px] font-medium text-[#66718e] mb-2">
+                      Tag a topic (optional):
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {questionnaire.sections.map((sec) => {
+                        const isUrgentPill = sec.id === "urgent_safety";
+                        const isSelected = selectedTags.includes(sec.tagLabel);
+                        return (
+                          <button
+                            key={sec.id}
+                            type="button"
+                            onClick={() => toggleConcernTag(sec.tagLabel, isUrgentPill)}
+                            className={`px-3 py-1.5 rounded-[8px] text-xs font-medium border transition ${
+                              isUrgentPill
+                                ? "bg-amber-50/80 hover:bg-amber-100/70 text-amber-900 border-amber-200"
+                                : isSelected
+                                ? "bg-[#17224d] text-white border-[#17224d]"
+                                : "bg-[#f6f8fe] hover:bg-[#eef1fa] text-[#17224d] border-[#d5dceb]"
+                            }`}
+                          >
+                            {isUrgentPill ? sec.tagLabel : `${isSelected ? "✓ " : "+ "}${sec.tagLabel}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="pt-3 flex items-center justify-between gap-3 border-t border-[#e5e9f5]">
+                    <button
+                      type="button"
+                      onClick={() => setQuickCallRequested(!quickCallRequested)}
+                      className={`text-xs px-3.5 py-2 rounded-[8px] border font-medium transition ${
+                        quickCallRequested
+                          ? "bg-[#eef1fa] border-[#17224d] text-[#17224d] font-semibold"
+                          : "bg-white hover:bg-[#f6f8fe] border-[#d5dceb] text-[#66718e]"
+                      }`}
+                    >
+                      {quickCallRequested ? "✓ Call requested" : "Request a call"}
+                    </button>
+
+                    <button
+                      type="submit"
+                      className="px-5 py-2.5 rounded-[8px] text-xs font-semibold text-white bg-[#17224d] hover:bg-[#1f2e66] transition flex items-center gap-1.5"
+                    >
+                      <span>Send concern</span>
+                      <span>↑</span>
+                    </button>
+                  </div>
+                </form>
+
+                {/* Safety Footer Note */}
+                <div className="bg-white border border-[#e5e9f5] rounded-[14px] p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#66718e]">
+                  <div>
+                    <span className="font-semibold text-[#17224d]">Need immediate urgent care?</span>{" "}
+                    This portal is not monitored 24/7. Call <strong className="text-[#17224d]">911</strong> or visit Emergency.
+                  </div>
+                  <a
+                    href="https://health811.ontario.ca/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-semibold text-[#17224d] hover:underline"
+                  >
+                    Ontario Health811 ↗
+                  </a>
+                </div>
+              </div>
+
+              {/* RIGHT COLUMN (5 COLS): CARE TEAM + PREVIOUS VISITS + ASSIGNED GUIDES */}
+              <div className="lg:col-span-5 space-y-5">
+                {/* Care Team Card */}
+                <div className="bg-white border border-[#e5e9f5] rounded-[16px] p-4 shadow-[0_2px_10px_rgba(23,34,77,0.02)] flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-full bg-[#17224d] text-white flex items-center justify-center font-bold text-xs shrink-0">
+                      SJ
+                    </div>
+                    <div>
+                      <div className="text-[13px] font-bold text-[#17224d]">Sarah Jenkins, RN</div>
+                      <div className="text-[11px] text-[#66718e]">Postpartum Care Nurse • {activePatient.clinicName}</div>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase tracking-[0.05em] bg-[#eef1fa] text-[#17224d] px-2.5 py-1 rounded-[6px] shrink-0">
+                    Connected
+                  </span>
+                </div>
+
+                {/* Previous Visits & Updates Accordion */}
+                <section className="space-y-2.5">
+                  <div className="flex items-center justify-between px-1">
+                    <h2 className="text-sm font-bold text-[#17224d]">Previous visits & updates</h2>
+                    <span className="text-xs text-[#66718e]">{patientResponses.length} total</span>
+                  </div>
+
+                  <div className="bg-white border border-[#e5e9f5] rounded-[16px] divide-y divide-[#e5e9f5] shadow-[0_2px_10px_rgba(23,34,77,0.02)] overflow-hidden">
+                    {patientResponses.map((resp) => {
+                      const isExpanded = expandedVisitId === resp.id;
+                      return (
+                        <div key={resp.id}>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedVisitId((prev) => (prev === resp.id ? null : resp.id))}
+                            className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#f6f8fe] transition cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-[13px] font-bold text-[#17224d]">{resp.checkpointLabel}</span>
+                                <span className="text-xs text-[#66718e]">
+                                  {new Date(resp.authored).toLocaleDateString([], { month: "short", day: "numeric" })}
+                                </span>
+                              </div>
+                              <p className="text-xs text-[#66718e] truncate mt-0.5">
+                                "{resp.verbatimComment}"
+                              </p>
+                            </div>
+
+                            <div className="flex items-center gap-2.5 shrink-0">
+                              <span
+                                className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-[6px] ${
+                                  resp.status === "awaiting-review"
+                                    ? "bg-amber-50 text-amber-800 border border-amber-200"
+                                    : resp.status === "call-requested"
+                                    ? "bg-[#eef1fa] text-[#17224d] border border-[#d5dceb]"
+                                    : "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                }`}
+                              >
+                                {resp.status === "awaiting-review"
+                                  ? "Awaiting review"
+                                  : resp.status === "call-requested"
+                                  ? "Call scheduled"
+                                  : "Reviewed"}
+                              </span>
+                              <svg
+                                className={`w-4 h-4 text-[#66718e] transition-transform duration-200 ${isExpanded ? "rotate-180" : ""}`}
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                              >
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                              </svg>
+                            </div>
+                          </button>
+
+                          {isExpanded && (
+                            <div className="px-5 pb-5 pt-3 bg-[#f6f8fe] border-t border-[#e5e9f5] space-y-3 text-xs">
+                              <div className="bg-white p-3.5 rounded-[10px] border border-[#e5e9f5] text-[#17224d]">
+                                <span className="font-bold">What you shared: </span>
+                                "{resp.verbatimComment}"
+                              </div>
+
+                              {resp.clinicianActions.length === 0 ? (
+                                <div className="text-amber-800 bg-amber-50/90 border border-amber-200/80 px-3.5 py-2.5 rounded-[10px]">
+                                  Sent to your care team. A nurse will review this and follow up here.
+                                </div>
+                              ) : (
+                                resp.clinicianActions.map((act) => (
+                                  <div key={act.id} className="bg-white border border-[#d5dceb] rounded-[12px] p-3.5 space-y-2.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-bold text-[#17224d]">Nurse Note • {act.author}</span>
+                                      {act.callRequestedByClinician && (
+                                        <span className="bg-[#17224d] text-white text-[10px] font-bold px-2.5 py-0.5 rounded-[6px]">
+                                          Call Requested
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-[#66718e] leading-relaxed">{act.nurseMessage}</p>
+                                    {act.assignedResourceIds.length > 0 && (
+                                      <div className="space-y-1.5 pt-1">
+                                        <div className="text-[11px] font-semibold text-[#17224d]">
+                                          Recommended reading:
+                                        </div>
+                                        <div className="flex flex-col gap-1.5">
+                                          {act.assignedResourceIds.map((rid) => {
+                                            const rObj = resources.find((item) => item.id === rid);
+                                            if (!rObj) return null;
+                                            return (
+                                              <a
+                                                key={rid}
+                                                href={rObj.url}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="bg-[#f6f8fe] border border-[#d5dceb] hover:border-[#17224d] text-[#17224d] font-semibold px-3 py-2 rounded-[8px] text-[11px] transition flex items-center justify-between"
+                                              >
+                                                <span>{rObj.title}</span>
+                                                <span>↗</span>
+                                              </a>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                {/* Your Assigned Guides Sidebar Card */}
+                {patientAssignedResources.length > 0 && (
+                  <section className="bg-white border border-[#e5e9f5] rounded-[16px] p-5 shadow-[0_2px_10px_rgba(23,34,77,0.02)] space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-sm font-bold text-[#17224d]">Your Assigned Guides</h2>
+                      <span className="text-[11px] text-[#66718e]">From your nurse</span>
+                    </div>
+                    <div className="space-y-2">
+                      {patientAssignedResources.map((res) => (
+                        <a
+                          key={res.id}
+                          href={res.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block p-3 rounded-[10px] bg-[#f6f8fe] hover:bg-[#eef1fa] border border-[#e5e9f5] transition"
+                        >
+                          <div className="text-[10px] font-bold uppercase tracking-[0.05em] text-[#66718e]">{res.category}</div>
+                          <div className="text-xs font-semibold text-[#17224d] mt-0.5 flex items-center justify-between">
+                            <span>{res.title}</span>
+                            <span>↗</span>
+                          </div>
+                        </a>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+            </main>
+
+            <PortalFooter />
+
+            {showEmergencyModal && (
+              <div className="fixed inset-0 bg-[#17224d]/35 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+                <div className="bg-white max-w-md w-full rounded-[20px] border border-[#e5e9f5] p-7 shadow-xl space-y-4">
+                  <div className="inline-flex items-center gap-2 bg-[#eef1fa] text-[#17224d] px-3 py-1 rounded-[6px] text-[10px] font-bold uppercase tracking-[0.06em]">
+                    <span>IMMEDIATE CARE GUIDANCE</span>
+                  </div>
+                  <h2 className="text-xl font-bold text-[#17224d]">
+                    Take a breath — let's get you supported right away
+                  </h2>
+                  <p className="text-[13px] text-[#66718e] leading-relaxed">
+                    You selected a symptom that is safest to have checked in person today. Because <strong className="text-[#17224d]">this portal is not monitored 24/7</strong>, we don't want you waiting on a message reply.
+                  </p>
+                  <p className="text-xs text-[#66718e] bg-[#f6f8fe] border border-[#e5e9f5] rounded-[10px] p-3.5 leading-relaxed">
+                    If you are experiencing these symptoms right now, please call <strong className="text-[#17224d]">911</strong>, visit your nearest Emergency Department, or speak with a registered nurse 24/7 at <strong className="text-[#17224d]">Ontario Health811 (811)</strong>.
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+                    <a
+                      href="tel:911"
+                      className="flex-1 bg-[#17224d] hover:bg-[#1f2e66] text-white text-center font-semibold py-2.5 rounded-[8px] text-xs transition"
+                    >
+                      Call 911
+                    </a>
+                    <a
+                      href="tel:811"
+                      className="flex-1 bg-[#4b7c94] hover:bg-[#3d687d] text-white text-center font-semibold py-2.5 rounded-[8px] text-xs transition"
+                    >
+                      Call Health811 (811)
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setShowEmergencyModal(false)}
+                      className="px-4 py-2.5 bg-white border border-[#d5dceb] rounded-[8px] text-xs font-semibold text-[#17224d] hover:bg-[#f6f8fe] transition"
+                    >
+                      Go Back
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      // =========================================================================
+      // VIEW 4: CLINICIAN PORTAL (UNIFIED FIGMA DESIGN SYSTEM)
+      // =========================================================================
+      const chartPatient = patients.find((p) => p.id === selectedChartPatientId) || patients[0];
+      const chartResponses = responses
+        .filter((r) => r.patientId === chartPatient.id)
+        .sort((a, b) => new Date(b.authored) - new Date(a.authored));
+      const activeReviewResp = responses.find((r) => r.id === selectedResponseId) || responses[0];
+
+      const renderFullQuestionAnswer = (q, answers) => {
+        const val = answers[q.id];
+        if (q.type === "scale") {
+          return (
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-[6px] text-xs font-bold bg-[#eef1fa] text-[#17224d]">
+              {val} / {q.max}
+            </span>
+          );
+        }
+        return (
+          <span
+            className={`inline-flex items-center px-2.5 py-0.5 rounded-[6px] text-xs font-bold ${
+              val
+                ? q.urgent
+                  ? "bg-red-100 text-red-800"
+                  : "bg-amber-100 text-amber-900"
+                : "bg-[#f6f8fe] text-[#66718e]"
+            }`}
+          >
+            {val ? "Yes" : "No"}
+          </span>
+        );
+      };
+
+      const awaitingCount = responses.filter((r) => r.status === "awaiting-review").length;
+      const callCount = responses.filter((r) => r.status === "call-requested").length;
+      const reviewedCount = responses.filter((r) => r.status === "reviewed").length;
+
+      return (
+        <div className="min-h-screen flex flex-col app-surface-clinician text-[#17224d]">
+          <DemoSwitcherBar />
+          {toast && (
+            <div className="fixed bottom-5 right-5 bg-[#17224d] text-white text-xs font-medium px-4 py-3 rounded-[10px] shadow-lg z-50">
+              {toast}
+            </div>
+          )}
+
+          {/* Exact Figma Clinician Header */}
+          <header className="bg-[#f6f8fe] border-b border-[#e5e9f5] px-6 md:px-14 py-4 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <span className="text-[21px] font-bold tracking-tight text-[#17224d]">
+                PCMaternal
+              </span>
+              <span className="h-4 w-px bg-[#d8dfee]"></span>
+              <span className="text-xs text-[#6b7694] font-normal">
+                Clinician portal • Sarah Jenkins, RN
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => setClinicianTab("inbox")}
+                className={`px-3.5 py-1.5 rounded-[8px] text-xs font-semibold transition ${
+                  clinicianTab === "inbox"
+                    ? "bg-[#17224d] text-white"
+                    : "bg-white text-[#17224d] border border-[#d5dceb] hover:bg-[#eef1fa]"
+                }`}
+              >
+                Submitted Check-Ins ({awaitingCount} New)
+              </button>
+              <button
+                onClick={() => setClinicianTab("patient-chart")}
+                className={`px-3.5 py-1.5 rounded-[8px] text-xs font-semibold transition ${
+                  clinicianTab === "patient-chart"
+                    ? "bg-[#17224d] text-white"
+                    : "bg-white text-[#17224d] border border-[#d5dceb] hover:bg-[#eef1fa]"
+                }`}
+              >
+                Patient Charts
+              </button>
+              <button
+                onClick={() => setClinicianTab("clinic-setup")}
+                className={`px-3.5 py-1.5 rounded-[8px] text-xs font-semibold transition ${
+                  clinicianTab === "clinic-setup"
+                    ? "bg-[#17224d] text-white"
+                    : "bg-white text-[#17224d] border border-[#d5dceb] hover:bg-[#eef1fa]"
+                }`}
+              >
+                Clinic Forms & Resources
+              </button>
+            </div>
+          </header>
+
+          {/* Soft Lavender-Slate Clinic Shift Overview Strip */}
+          <div className="bg-[#eef1fa] text-[#17224d] px-6 md:px-14 py-2.5 border-b border-[#e5e9f5]">
+            <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 text-[#66718e]">
+                <span className="font-bold text-[#17224d]">Grand River Postpartum Clinic:</span>
+                <span>{patients.length} Active Postpartum Mothers</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="bg-amber-50 text-amber-900 border border-amber-200 px-2.5 py-0.5 rounded-[6px] font-semibold">
+                  {awaitingCount} Needs Review
+                </span>
+                <span className="bg-white text-[#17224d] border border-[#d5dceb] px-2.5 py-0.5 rounded-[6px] font-semibold">
+                  {callCount} Call Requested
+                </span>
+                <span className="bg-emerald-50 text-emerald-900 border border-emerald-200 px-2.5 py-0.5 rounded-[6px] font-semibold">
+                  {reviewedCount} Reviewed
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* TAB A: SUBMITTED CHECK-INS (MULTI-PATIENT QUEUE) */}
+          {clinicianTab === "inbox" && (
+            <main className="max-w-6xl mx-auto w-full px-4 py-6 grid lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-4 space-y-3">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.05em] text-[#66718e]">
+                    Submitted Check-Ins
+                  </span>
+                  <span className="text-[11px] text-[#66718e]">{patients.length} active mothers</span>
+                </div>
+
+                {responses.map((r) => {
+                  const pat = patients.find((p) => p.id === r.patientId) || patients[0];
+                  const diffs = computeChanges(r);
+                  const isSelected = r.id === activeReviewResp?.id;
+                  return (
+                    <div
+                      key={r.id}
+                      onClick={() => setSelectedResponseId(r.id)}
+                      className={`p-4 rounded-[16px] border cursor-pointer transition bg-white ${
+                        isSelected
+                          ? "border-[#17224d] ring-2 ring-[#17224d]/10"
+                          : "border-[#e5e9f5] hover:border-[#d5dceb]"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedChartPatientId(pat.id);
+                            setClinicianTab("patient-chart");
+                          }}
+                          className="text-sm font-bold text-[#17224d] hover:underline"
+                        >
+                          {pat.fullName} ↗
+                        </button>
+                        <span
+                          className={`text-[10px] font-bold px-2.5 py-0.5 rounded-[6px] ${
+                            r.status === "awaiting-review"
+                              ? "bg-amber-100 text-amber-900"
+                              : r.status === "call-requested"
+                              ? "bg-[#eef1fa] text-[#17224d]"
+                              : "bg-emerald-100 text-emerald-900"
+                          }`}
+                        >
+                          {r.status === "awaiting-review"
+                            ? "Needs Review"
+                            : r.status === "call-requested"
+                            ? "Call Requested"
+                            : "Reviewed"}
+                        </span>
+                      </div>
+                      <div className="text-xs text-[#66718e] mt-1">
+                        {r.checkpointLabel} • {new Date(r.authored).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                      </div>
+                      {diffs.length > 0 && (
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          {diffs.map((d, i) => (
+                            <span key={i} className="text-[11px] font-semibold bg-amber-50 text-amber-900 border border-amber-200 px-2 py-0.5 rounded-[6px]">
+                              {d.label}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {r.patientCallRequested && (
+                        <div className="mt-2 text-[11px] font-semibold text-[#17224d]">
+                          Patient requested a call
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {activeReviewResp && (() => {
+                const pat = patients.find((p) => p.id === activeReviewResp.patientId) || patients[0];
+                const diffs = computeChanges(activeReviewResp);
+                return (
+                  <div className="lg:col-span-8 bg-white rounded-[20px] border border-[#e5e9f5] p-6 shadow-[0_2px_12px_rgba(23,34,77,0.03)] space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e5e9f5] pb-4">
+                      <div>
+                        <div className="flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedChartPatientId(pat.id);
+                              setClinicianTab("patient-chart");
+                            }}
+                            className="text-xl font-bold text-[#17224d] hover:underline"
+                          >
+                            {pat.fullName}
+                          </button>
+                          <span className="text-xs bg-[#eef1fa] text-[#17224d] font-semibold px-2.5 py-0.5 rounded-[6px]">
+                            Day {pat.postpartumDay} • {pat.deliveryType} • {pat.phone}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#66718e] mt-1">
+                          {activeReviewResp.checkpointLabel} • Submitted {new Date(activeReviewResp.authored).toLocaleString()}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedChartPatientId(pat.id);
+                          setClinicianTab("patient-chart");
+                        }}
+                        className="text-xs font-semibold text-[#17224d] bg-[#eef1fa] hover:bg-[#e5e9f5] px-3.5 py-2 rounded-[8px] transition"
+                      >
+                        Open Full Patient Chart →
+                      </button>
+                    </div>
+
+                    {diffs.length > 0 && (
+                      <div className="bg-amber-50/80 border border-amber-200 rounded-[14px] p-4">
+                        <div className="text-[11px] font-bold uppercase tracking-[0.05em] text-amber-900 mb-2">
+                          Changes Since Previous Check-In
+                        </div>
+                        <div className="grid sm:grid-cols-2 gap-2.5">
+                          {diffs.map((d, i) => (
+                            <div key={i} className="bg-white border border-amber-200 rounded-[10px] p-2.5">
+                              <div className="text-xs font-bold text-[#17224d]">{d.label}</div>
+                              <div className="text-xs text-[#66718e] mt-0.5">{d.detail}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <div className="p-3.5 rounded-[12px] bg-[#f6f8fe] border border-[#e5e9f5]">
+                        <div className="text-[11px] font-bold uppercase tracking-[0.05em] text-[#66718e] mb-2">Physical & Headache</div>
+                        <ul className="text-xs space-y-1.5 text-[#17224d]">
+                          <li>• Pain Score: <strong>{activeReviewResp.answers.painScore}/10</strong></li>
+                          <li>• Persistent Headache: <strong>{activeReviewResp.answers.persistentHeadache ? "Yes" : "No"}</strong></li>
+                          <li>• Incision/Perineal Concern: <strong>{activeReviewResp.answers.incisionConcern ? "Yes" : "No"}</strong></li>
+                          <li>• Bleeding Increase: <strong>{activeReviewResp.answers.bleedingIncrease ? "Yes" : "No"}</strong></li>
+                        </ul>
+                      </div>
+                      <div className="p-3.5 rounded-[12px] bg-[#f6f8fe] border border-[#e5e9f5]">
+                        <div className="text-[11px] font-bold uppercase tracking-[0.05em] text-[#66718e] mb-2">Well-Being & Feeding</div>
+                        <ul className="text-xs space-y-1.5 text-[#17224d]">
+                          <li>• Emotional Well-Being: <strong>{activeReviewResp.answers.moodScore}/5</strong></li>
+                          <li>• Feeding Concern: <strong>{activeReviewResp.answers.feedingConcern ? "Yes" : "No"}</strong></li>
+                          <li>• Patient Requested Call: <strong>{activeReviewResp.patientCallRequested ? "Yes" : "No"}</strong></li>
+                        </ul>
+                      </div>
+                    </div>
+
+                    <div className="bg-[#eef1fa]/60 text-[#17224d] border border-[#d5dceb] rounded-[12px] p-4">
+                      <div className="text-[11px] text-[#17224d] font-bold mb-1.5 uppercase tracking-[0.05em]">
+                        Patient's Notes
+                      </div>
+                      <p className="text-[13px] leading-relaxed text-[#17224d]">"{activeReviewResp.verbatimComment}"</p>
+                    </div>
+
+                    <div className="border-t border-[#e5e9f5] pt-4 space-y-3">
+                      <div className="text-[11px] font-bold uppercase tracking-[0.05em] text-[#66718e]">
+                        Follow-Up Actions
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={nurseNoteDraft}
+                        onChange={(e) => setNurseNoteDraft(e.target.value)}
+                        placeholder={`Write a message to ${pat.name} (optional)...`}
+                        className="w-full p-3 border border-[#d5dceb] rounded-[8px] text-xs text-[#17224d] outline-none focus:border-[#17224d]"
+                      />
+                      <div>
+                        <div className="text-[11px] font-semibold text-[#66718e] mb-1.5">
+                          Attach Resources from Clinic Library:
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {resources.map((res) => {
+                            const checked = selectedResourceIds.includes(res.id);
+                            return (
+                              <button
+                                key={res.id}
+                                type="button"
+                                onClick={() =>
+                                  setSelectedResourceIds((prev) =>
+                                    checked ? prev.filter((id) => id !== res.id) : [...prev, res.id]
+                                  )
+                                }
+                                className={`text-xs px-2.5 py-1.5 rounded-[8px] border transition ${
+                                  checked
+                                    ? "bg-[#eef1fa] border-[#17224d] text-[#17224d] font-semibold"
+                                    : "bg-white border-[#d5dceb] text-[#66718e]"
+                                }`}
+                              >
+                                {checked ? "✓ " : "+ "}
+                                {res.category}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => handleClinicianAction(activeReviewResp.id, { requestCall: true })}
+                          className="bg-[#17224d] hover:bg-[#1f2e66] text-white text-xs font-semibold px-4 py-2.5 rounded-[8px] transition"
+                        >
+                          Request Checkup Call
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleClinicianAction(activeReviewResp.id, { requestCall: false })}
+                          className="bg-[#4b7c94] hover:bg-[#3d687d] text-white text-xs font-semibold px-4 py-2.5 rounded-[8px] transition"
+                        >
+                          Send Message & Resources
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+            </main>
+          )}
+
+          {/* TAB B: FULL PATIENT CHART */}
+          {clinicianTab === "patient-chart" && (
+            <main className="max-w-6xl mx-auto w-full px-4 py-6 grid lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-3 space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-[0.05em] text-[#66718e] px-1">
+                  Clinic Mothers ({patients.length})
+                </div>
+                {patients.map((p) => {
+                  const active = p.id === chartPatient.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setSelectedChartPatientId(p.id)}
+                      className={`w-full text-left p-3.5 rounded-[14px] border transition ${
+                        active
+                          ? "bg-[#17224d] text-white border-[#17224d]"
+                          : "bg-white hover:bg-[#eef1fa] text-[#17224d] border-[#e5e9f5]"
+                      }`}
+                    >
+                      <div className="text-sm font-bold">{p.fullName}</div>
+                      <div className={`text-xs mt-0.5 ${active ? "text-slate-300" : "text-[#66718e]"}`}>
+                        Day {p.postpartumDay} • {p.deliveryType}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="lg:col-span-9 space-y-5">
+                <div className="bg-white rounded-[20px] border border-[#e5e9f5] p-6 shadow-[0_2px_10px_rgba(23,34,77,0.02)] flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h1 className="text-2xl font-bold text-[#17224d]">{chartPatient.fullName}</h1>
+                    <p className="text-xs text-[#66718e] mt-1">
+                      DOB: {chartPatient.dob} • Delivery: {chartPatient.deliveryDate} ({chartPatient.deliveryType} • Day {chartPatient.postpartumDay}) • Phone: {chartPatient.phone}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => triggerToast(`Exported 6-week recovery summary for ${chartPatient.fullName}.`)}
+                    className="text-xs font-semibold bg-[#17224d] hover:bg-[#1f2e66] text-white px-4 py-2.5 rounded-[8px] transition"
+                  >
+                    Export 6-Week Summary
+                  </button>
+                </div>
+
+                <div className="space-y-5">
+                  <h2 className="text-[11px] font-bold uppercase tracking-[0.05em] text-[#66718e] px-1">
+                    Full Questionnaire Submissions ({chartResponses.length})
+                  </h2>
+                  {chartResponses.map((r) => (
+                    <div key={r.id} className="bg-white rounded-[20px] border border-[#e5e9f5] p-6 shadow-[0_2px_10px_rgba(23,34,77,0.02)] space-y-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5e9f5] pb-3.5">
+                        <div>
+                          <span className="font-bold text-base text-[#17224d]">{r.checkpointLabel}</span>
+                          <span className="text-xs text-[#66718e] ml-2.5">
+                            {new Date(r.authored).toLocaleString()}
+                          </span>
+                        </div>
+                        <span
+                          className={`text-xs font-semibold px-3 py-1 rounded-[6px] ${
+                            r.status === "awaiting-review"
+                              ? "bg-amber-50 text-amber-800 border border-amber-200"
+                              : r.status === "call-requested"
+                              ? "bg-[#eef1fa] text-[#17224d] border border-[#d5dceb]"
+                              : "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                          }`}
+                        >
+                          {r.status === "awaiting-review"
+                            ? "Needs Review"
+                            : r.status === "call-requested"
+                            ? "Call Requested"
+                            : "Reviewed"}
+                        </span>
+                      </div>
+
+                      <div className="space-y-3">
+                        <div className="text-[11px] font-bold uppercase tracking-[0.05em] text-[#66718e]">
+                          Complete Questionnaire Responses (Full Version)
+                        </div>
+                        <div className="border border-[#e5e9f5] rounded-[12px] divide-y divide-[#e5e9f5] overflow-hidden">
+                          {questionnaire.sections.map((sec) => (
+                            <div key={sec.id}>
+                              <div className="px-4 py-2 bg-[#f6f8fe] text-[11px] font-bold uppercase tracking-[0.05em] text-[#17224d]">
+                                {sec.title}
+                              </div>
+                              <div className="divide-y divide-[#e5e9f5] bg-white">
+                                {sec.questions.map((q) => (
+                                  <div key={q.id} className="px-4 py-2.5 flex items-center justify-between gap-4 text-xs">
+                                    <span className="text-[#17224d] font-medium">{q.label}</span>
+                                    <div className="shrink-0">
+                                      {renderFullQuestionAnswer(q, r.answers)}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                          <div className="px-4 py-2.5 bg-white flex items-center justify-between gap-4 text-xs">
+                            <span className="text-[#17224d] font-medium">
+                              Did the patient request a checkup call?
+                            </span>
+                            <span
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-[6px] text-xs font-bold ${
+                                r.patientCallRequested
+                                  ? "bg-[#eef1fa] text-[#17224d]"
+                                  : "bg-[#f6f8fe] text-[#66718e]"
+                              }`}
+                            >
+                              {r.patientCallRequested ? "Yes" : "No"}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-[13px] text-[#17224d] bg-[#f6f8fe] p-4 rounded-[12px] border border-[#e5e9f5]">
+                        <span className="text-[11px] font-bold uppercase tracking-[0.05em] text-[#66718e] block mb-1">
+                          Patient's Written Notes:
+                        </span>
+                        "{r.verbatimComment}"
+                      </div>
+
+                      {r.clinicianActions.map((a) => (
+                        <div key={a.id} className="text-xs text-[#17224d] bg-[#eef1fa]/70 border border-[#d5dceb] p-4 rounded-[12px] space-y-1">
+                          <div className="flex items-center justify-between">
+                            <strong>{a.author}</strong>
+                            <span className="text-[#66718e]">
+                              {new Date(a.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                            </span>
+                          </div>
+                          <p className="leading-relaxed text-[#66718e]">{a.nurseMessage}</p>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </main>
+          )}
+
+          {/* TAB C: ONE-TIME CLINIC SETUP */}
+          {clinicianTab === "clinic-setup" && (
+            <main className="max-w-5xl mx-auto w-full px-4 py-6 grid md:grid-cols-2 gap-6">
+              <div className="bg-white rounded-[20px] border border-[#e5e9f5] p-6 shadow-[0_2px_10px_rgba(23,34,77,0.02)] space-y-4">
+                <div>
+                  <h2 className="text-lg font-bold text-[#17224d]">Clinic Check-In Questionnaire</h2>
+                  <p className="text-xs text-[#66718e] mt-0.5">
+                    Set up your clinic's standard questions once to use across all patients.
+                  </p>
+                </div>
+
+                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                  {questionnaire.sections.map((s) => (
+                    <div key={s.id} className="p-3.5 bg-[#f6f8fe] rounded-[12px] border border-[#e5e9f5]">
+                      <div className="text-xs font-bold text-[#17224d]">{s.title}</div>
+                      <ul className="text-xs text-[#66718e] mt-1 space-y-1">
+                        {s.questions.map((q) => (
+                          <li key={q.id}>• {q.label}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+
+                <form onSubmit={handleAddQuestion} className="pt-2 border-t border-[#e5e9f5] space-y-2.5">
+                  <label className="block text-xs font-semibold text-[#17224d]">
+                    Add a Question to Clinic Form
+                  </label>
+                  <select
+                    value={newQuestionSection}
+                    onChange={(e) => setNewQuestionSection(e.target.value)}
+                    className="w-full h-[40px] px-3 border border-[#d5dceb] rounded-[8px] text-xs bg-white text-[#17224d] outline-none focus:border-[#17224d]"
+                  >
+                    {questionnaire.sections.map((s) => (
+                      <option key={s.id} value={s.id}>{s.title}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="e.g., Are you able to keep fluids down today?"
+                    value={newQuestionLabel}
+                    onChange={(e) => setNewQuestionLabel(e.target.value)}
+                    className="w-full h-[40px] px-3 border border-[#d5dceb] rounded-[8px] text-xs text-[#17224d] outline-none focus:border-[#17224d]"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full h-[42px] bg-[#17224d] hover:bg-[#1f2e66] text-white text-xs font-semibold rounded-[8px] transition"
+                  >
+                    + Add Question
+                  </button>
+                </form>
+              </div>
+
+              <div className="bg-white rounded-[20px] border border-[#e5e9f5] p-6 shadow-[0_2px_10px_rgba(23,34,77,0.02)] space-y-4">
+                <div>
+                  <h2 className="text-lg font-bold text-[#17224d]">Clinic Resource Library</h2>
+                  <p className="text-xs text-[#66718e] mt-0.5">
+                    Save helpful links once so any nurse can attach them in one click.
+                  </p>
+                </div>
+
+                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                  {resources.map((res) => (
+                    <div key={res.id} className="p-3.5 bg-[#f6f8fe] rounded-[12px] border border-[#e5e9f5]">
+                      <span className="text-[10px] font-bold uppercase tracking-[0.05em] text-[#66718e]">{res.category}</span>
+                      <div className="text-xs font-bold text-[#17224d] mt-0.5">{res.title}</div>
+                      <div className="text-[11px] text-[#66718e] mt-0.5">{res.summary}</div>
+                    </div>
+                  ))}
+                </div>
+
+                <form onSubmit={handleAddResource} className="pt-2 border-t border-[#e5e9f5] space-y-2.5">
+                  <label className="block text-xs font-semibold text-[#17224d]">
+                    Add New Resource Link
+                  </label>
+                  <select
+                    value={newResource.category}
+                    onChange={(e) => setNewResource({ ...newResource, category: e.target.value })}
+                    className="w-full h-[40px] px-3 border border-[#d5dceb] rounded-[8px] text-xs bg-white text-[#17224d] outline-none focus:border-[#17224d]"
+                  >
+                    <option value="Physical Recovery">Physical Recovery</option>
+                    <option value="Headache & Blood Pressure">Headache & Blood Pressure</option>
+                    <option value="Mood & Well-Being">Mood & Well-Being</option>
+                    <option value="Feeding & Lactation">Feeding & Lactation</option>
+                    <option value="C-Section & Incision Care">C-Section & Incision Care</option>
+                    <option value="General Postpartum Support">General Postpartum Support</option>
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="Title (e.g., Ontario Postpartum C-Section Guide)"
+                    value={newResource.title}
+                    onChange={(e) => setNewResource({ ...newResource, title: e.target.value })}
+                    className="w-full h-[40px] px-3 border border-[#d5dceb] rounded-[8px] text-xs text-[#17224d] outline-none focus:border-[#17224d]"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full h-[42px] bg-[#4b7c94] hover:bg-[#3d687d] text-white text-xs font-semibold rounded-[8px] transition"
+                  >
+                    + Save Resource
+                  </button>
+                </form>
+              </div>
+            </main>
+          )}
+
+          <PortalFooter />
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
+  </script>
+</body>
+</html>
