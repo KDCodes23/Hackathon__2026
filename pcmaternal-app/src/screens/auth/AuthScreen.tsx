@@ -109,26 +109,35 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
             <View
               style={[
                 styles.portalBadge,
-                isPatient
-                  ? isSignup
-                    ? styles.badgeWhite
-                    : styles.badgeTransparent
-                  : styles.badgeClinician,
+                isPatient ? styles.badgePatient : styles.badgeClinician,
               ]}
             >
-              <Text style={styles.portalBadgeText}>
-                {isPatient ? 'PATIENT PORTAL' : 'CLINICIAN PORTAL'}
+              <Text
+                style={[
+                  styles.portalBadgeText,
+                  isPatient ? styles.portalBadgeTextPatient : styles.portalBadgeTextClinician,
+                ]}
+              >
+                {isPatient ? 'PATIENT PORTAL' : 'CLINICIAN PORTAL • STAFF ACCESS'}
               </Text>
             </View>
             <Text style={styles.heading}>
-              {isSignup ? 'Welcome' : 'Welcome back'}
+              {isPatient
+                ? isSignup
+                  ? 'Welcome'
+                  : 'Welcome back'
+                : isSignup
+                ? 'Clinic Staff Setup'
+                : 'Clinician Sign-In'}
             </Text>
             <Text style={styles.subtitle}>
-              {!isSignup
-                ? 'Sign in to manage your care, your way.'
-                : isPatient
-                ? 'Create your account to manage your care, your way.'
-                : 'Create your pathway to your patients'}
+              {isPatient
+                ? !isSignup
+                  ? 'Sign in to manage your recovery and stay connected with your care team.'
+                  : 'Create your account to manage your care, your way.'
+                : !isSignup
+                ? 'Authorized care team access'
+                : 'Register your clinic staff account.'}
             </Text>
           </View>
           <PCMaternalLogo size={64} />
@@ -136,20 +145,17 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
 
         <View style={styles.form}>
           <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Email address</Text>
+            <Text style={styles.label}>
+              {isPatient ? 'Email address' : 'Clinic / Hospital Email'}
+            </Text>
             <TextInput
               value={email}
               onChangeText={setEmail}
-              placeholder="you@example.com"
-              placeholderTextColor={
-                isPatient ? COLORS.textMuted : COLORS.textPlaceholder
-              }
+              placeholder={isPatient ? 'you@example.com' : 'name@grhosp.on.ca'}
+              placeholderTextColor={COLORS.textPlaceholder}
               autoCapitalize="none"
               keyboardType="email-address"
-              style={[
-                styles.input,
-                isPatient ? styles.inputPatient : styles.inputClinician,
-              ]}
+              style={[styles.input, styles.inputLight]}
             />
           </View>
 
@@ -160,15 +166,9 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
                 value={password}
                 onChangeText={setPassword}
                 placeholder="Enter your password"
-                placeholderTextColor={
-                  isPatient ? COLORS.textMuted : COLORS.textPlaceholder
-                }
+                placeholderTextColor={COLORS.textPlaceholder}
                 secureTextEntry={!showPassword}
-                style={[
-                  styles.input,
-                  styles.passwordInput,
-                  isPatient ? styles.inputPatient : styles.inputClinician,
-                ]}
+                style={[styles.input, styles.passwordInput, styles.inputLight]}
               />
               <TouchableOpacity
                 onPress={() => setShowPassword((prev) => !prev)}
@@ -188,9 +188,9 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
                 value={confirmPassword}
                 onChangeText={setConfirmPassword}
                 placeholder="Enter your password"
-                placeholderTextColor={COLORS.textMuted}
+                placeholderTextColor={COLORS.textPlaceholder}
                 secureTextEntry={!showPassword}
-                style={[styles.input, styles.inputPatient]}
+                style={[styles.input, styles.inputLight]}
               />
             </View>
           )}
@@ -203,7 +203,11 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
                 activeOpacity={0.7}
               >
                 <View
-                  style={[styles.checkbox, rememberMe && styles.checkboxChecked]}
+                  style={[
+                    styles.checkbox,
+                    rememberMe &&
+                      (isPatient ? styles.checkboxCheckedPatient : styles.checkboxChecked),
+                  ]}
                 >
                   {rememberMe && <Text style={styles.checkboxMark}>✓</Text>}
                 </View>
@@ -215,13 +219,23 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
                   showToast('Password reset link sent if account exists.')
                 }
               >
-                <Text style={styles.forgotText}>Forgot password?</Text>
+                <Text
+                  style={[
+                    styles.forgotText,
+                    isPatient && styles.accentTextPatient,
+                  ]}
+                >
+                  Forgot password?
+                </Text>
               </TouchableOpacity>
             </View>
           )}
 
           <TouchableOpacity
-            style={styles.submitBtn}
+            style={[
+              styles.submitBtn,
+              isPatient ? styles.submitBtnPatient : styles.submitBtnClinician,
+            ]}
             onPress={handleSubmit}
             disabled={isLoading}
             activeOpacity={0.85}
@@ -239,23 +253,50 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
         <View style={styles.switchAuthRow}>
           <Text style={styles.switchAuthPrompt}>
             {!isSignup
-              ? 'New to PCMaternal? '
+              ? isPatient
+                ? 'New to PCMaternal? '
+                : 'Need clinic staff credentials? '
               : isPatient
-              ? 'Already an User? '
-              : 'Already have an Account? '}
+              ? 'Already have an account? '
+              : 'Already have staff access? '}
           </Text>
           <TouchableOpacity
             onPress={() => setAuthMode(isSignup ? 'login' : 'signup')}
           >
-            <Text style={styles.switchAuthAction}>
+            <Text
+              style={[
+                styles.switchAuthAction,
+                isPatient && styles.accentTextPatient,
+              ]}
+            >
               {!isSignup ? 'Create an account' : 'Sign In'}
             </Text>
           </TouchableOpacity>
         </View>
+
+        {!isPatient && (
+          <View style={styles.staffNoticeBox}>
+            <Text style={styles.staffNoticeText}>
+              PHIPA-protected clinical workspace • Authorized staff only
+            </Text>
+          </View>
+        )}
       </View>
 
-      <View style={styles.supportRow}>
-        <Text style={styles.supportText}>Trouble signing in? </Text>
+      <View
+        style={[
+          styles.supportRow,
+          isPatient && styles.supportPillOnGradient,
+        ]}
+      >
+        <Text
+          style={[
+            styles.supportText,
+            isPatient && styles.supportTextOnGradient,
+          ]}
+        >
+          Trouble signing in?{' '}
+        </Text>
         <TouchableOpacity
           onPress={() =>
             showToast('Clinic Support: (519) 555-0100 • Grand River Postpartum Clinic')
@@ -267,7 +308,12 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
 
       {!isSignup && (
         <View style={styles.quickFillRow}>
-          <Text style={styles.quickFillLabel}>
+          <Text
+            style={[
+              styles.quickFillLabel,
+              isPatient && styles.supportTextOnGradient,
+            ]}
+          >
             {isPatient ? 'Demo mothers:' : 'Demo nurse:'}
           </Text>
           {isPatient ? (
@@ -281,7 +327,7 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
                 style={[
                   styles.quickFillChip,
                   email.toLowerCase() === p.email.toLowerCase() &&
-                    styles.quickFillChipActive,
+                    styles.quickFillChipActivePatient,
                 ]}
               >
                 <Text
@@ -399,14 +445,19 @@ const styles = StyleSheet.create({
     padding: 32,
   },
   cardPatient: {
-    backgroundColor: 'transparent',
+    backgroundColor: COLORS.cardBg,
     borderWidth: 1,
-    borderColor: COLORS.primary,
+    borderColor: 'rgba(255, 255, 255, 0.9)',
+    borderTopWidth: 4,
+    borderTopColor: COLORS.secondary,
+    ...SHADOWS.modal,
   },
   cardClinician: {
     backgroundColor: COLORS.cardBg,
     borderWidth: 1,
     borderColor: COLORS.chromeBorder,
+    borderTopWidth: 4,
+    borderTopColor: COLORS.primary,
     ...SHADOWS.card,
   },
   cardHeader: {
@@ -426,13 +477,8 @@ const styles = StyleSheet.create({
     borderRadius: RADII.badge,
     marginBottom: 12,
   },
-  badgeWhite: {
-    backgroundColor: '#ffffff',
-  },
-  badgeTransparent: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: COLORS.primary,
+  badgePatient: {
+    backgroundColor: '#e6f1f5',
   },
   badgeClinician: {
     backgroundColor: COLORS.badgeBg,
@@ -441,6 +487,11 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 0.6,
+  },
+  portalBadgeTextPatient: {
+    color: COLORS.secondary,
+  },
+  portalBadgeTextClinician: {
     color: COLORS.primary,
   },
   heading: {
@@ -473,12 +524,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: COLORS.primary,
   },
-  inputPatient: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: COLORS.primary,
-  },
-  inputClinician: {
+  inputLight: {
     backgroundColor: '#ffffff',
     borderWidth: 1,
     borderColor: COLORS.inputBorder,
@@ -516,13 +562,18 @@ const styles = StyleSheet.create({
     height: 16,
     borderRadius: 4,
     borderWidth: 1,
-    borderColor: COLORS.primary,
+    borderColor: COLORS.inputBorder,
     backgroundColor: '#ffffff',
     alignItems: 'center',
     justifyContent: 'center',
   },
   checkboxChecked: {
     backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  checkboxCheckedPatient: {
+    backgroundColor: COLORS.secondary,
+    borderColor: COLORS.secondary,
   },
   checkboxMark: {
     color: '#ffffff',
@@ -538,13 +589,21 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.primary,
   },
+  accentTextPatient: {
+    color: COLORS.secondary,
+  },
   submitBtn: {
     height: 46,
-    backgroundColor: COLORS.primary,
     borderRadius: RADII.input,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 6,
+  },
+  submitBtnPatient: {
+    backgroundColor: COLORS.secondary,
+  },
+  submitBtnClinician: {
+    backgroundColor: COLORS.primary,
   },
   submitBtnText: {
     color: '#ffffff',
@@ -566,14 +625,35 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.primary,
   },
+  staffNoticeBox: {
+    marginTop: 16,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.chromeBorder,
+    alignItems: 'center',
+  },
+  staffNoticeText: {
+    fontSize: 11,
+    color: COLORS.textMuted,
+    fontWeight: '500',
+  },
   supportRow: {
     marginTop: 16,
     flexDirection: 'row',
     alignItems: 'center',
   },
+  supportPillOnGradient: {
+    backgroundColor: 'rgba(255, 255, 255, 0.78)',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
   supportText: {
     fontSize: 12,
     color: COLORS.textMuted,
+  },
+  supportTextOnGradient: {
+    color: COLORS.primary,
   },
   supportLink: {
     fontSize: 12,
@@ -591,19 +671,23 @@ const styles = StyleSheet.create({
   quickFillLabel: {
     fontSize: 11,
     color: COLORS.textMuted,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   quickFillChip: {
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: RADII.badge,
     borderWidth: 1,
-    borderColor: 'rgba(23, 34, 77, 0.25)',
-    backgroundColor: 'rgba(255, 255, 255, 0.55)',
+    borderColor: 'rgba(23, 34, 77, 0.2)',
+    backgroundColor: 'rgba(255, 255, 255, 0.82)',
   },
   quickFillChipActive: {
     backgroundColor: COLORS.primary,
     borderColor: COLORS.primary,
+  },
+  quickFillChipActivePatient: {
+    backgroundColor: COLORS.secondary,
+    borderColor: COLORS.secondary,
   },
   quickFillChipText: {
     fontSize: 11,
