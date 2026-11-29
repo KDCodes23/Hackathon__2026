@@ -6,6 +6,12 @@ import React, {
   useMemo,
   useState,
 } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  translate,
+  type AppLanguage,
+  type TranslationKey,
+} from '../i18n/translations';
 import {
   BUILT_IN_QUESTIONNAIRES,
   buildPatientProfileSnapshot,
@@ -50,6 +56,12 @@ import type {
 } from '../types/models';
 
 interface AppStateContextValue {
+  language: AppLanguage;
+  setLanguage: (lang: AppLanguage) => void;
+  toggleLanguage: () => void;
+  t: (key: TranslationKey, vars?: Record<string, string | number>) => string;
+  simulateAfterHours: boolean;
+  toggleSimulateAfterHours: () => void;
   isLiveBackend: boolean;
   isLoading: boolean;
   authPortal: UserRole;
@@ -150,7 +162,42 @@ interface AppStateContextValue {
 const AppStateContext = createContext<AppStateContextValue | null>(null);
 
 export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [language, setLanguageState] = useState<AppLanguage>('en');
+  const [simulateAfterHours, setSimulateAfterHours] = useState(false);
   const [authPortal, setAuthPortal] = useState<UserRole>('patient');
+
+  const toggleSimulateAfterHours = useCallback(() => {
+    setSimulateAfterHours((prev) => !prev);
+  }, []);
+
+  useEffect(() => {
+    void AsyncStorage.getItem('pcmaternal_language')
+      .then((saved) => {
+        if (saved === 'fr' || saved === 'en') {
+          setLanguageState(saved);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const setLanguage = useCallback((lang: AppLanguage) => {
+    setLanguageState(lang);
+    void AsyncStorage.setItem('pcmaternal_language', lang).catch(() => {});
+  }, []);
+
+  const toggleLanguage = useCallback(() => {
+    setLanguageState((prev) => {
+      const next: AppLanguage = prev === 'en' ? 'fr' : 'en';
+      void AsyncStorage.setItem('pcmaternal_language', next).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const t = useCallback(
+    (key: TranslationKey, vars?: Record<string, string | number>) =>
+      translate(language, key, vars),
+    [language]
+  );
   const [currentRole, setCurrentRole] = useState<UserRole | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -768,6 +815,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   return (
     <AppStateContext.Provider
       value={{
+        language,
+        setLanguage,
+        toggleLanguage,
+        t,
+        simulateAfterHours,
+        toggleSimulateAfterHours,
         isLiveBackend: isSupabaseConfigured,
         isLoading,
         authPortal,

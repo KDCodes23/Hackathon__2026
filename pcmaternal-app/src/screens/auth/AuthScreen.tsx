@@ -34,6 +34,7 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
     signUp,
     isLoading,
     showToast,
+    t,
   } = useAppState();
 
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
@@ -56,11 +57,11 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
 
   const handleSubmit = async () => {
     if (!email.trim() || !password) {
-      showToast('Please enter your email and password.');
+      showToast(t('auth.error.missingCreds'));
       return;
     }
     if (isSignup && isPatient && password !== confirmPassword) {
-      showToast('Passwords do not match.');
+      showToast(t('auth.error.passwordMismatch'));
       return;
     }
 
@@ -77,7 +78,7 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
         navigation.replace('PatientHome');
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to sign in');
+      showToast(err instanceof Error ? err.message : t('auth.error.unableSignIn'));
     }
   };
 
@@ -118,26 +119,26 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
                   isPatient ? styles.portalBadgeTextPatient : styles.portalBadgeTextClinician,
                 ]}
               >
-                {isPatient ? 'PATIENT PORTAL' : 'CLINICIAN PORTAL • STAFF ACCESS'}
+                {isPatient ? t('auth.badge.patient') : t('auth.badge.clinician')}
               </Text>
             </View>
             <Text style={styles.heading}>
               {isPatient
                 ? isSignup
-                  ? 'Welcome'
-                  : 'Welcome back'
+                  ? t('auth.heading.patientSignup')
+                  : t('auth.heading.patientLogin')
                 : isSignup
-                ? 'Clinic Staff Setup'
-                : 'Clinician Sign-In'}
+                ? t('auth.heading.clinicianSignup')
+                : t('auth.heading.clinicianLogin')}
             </Text>
             <Text style={styles.subtitle}>
               {isPatient
                 ? !isSignup
-                  ? 'Sign in to manage your recovery and stay connected with your care team.'
-                  : 'Create your account to manage your care, your way.'
+                  ? t('auth.sub.patientLogin')
+                  : t('auth.sub.patientSignup')
                 : !isSignup
-                ? 'Authorized care team access'
-                : 'Register your clinic staff account.'}
+                ? t('auth.sub.clinicianLogin')
+                : t('auth.sub.clinicianSignup')}
             </Text>
           </View>
           <PCMaternalLogo size={64} />
@@ -146,12 +147,16 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
         <View style={styles.form}>
           <View style={styles.fieldGroup}>
             <Text style={styles.label}>
-              {isPatient ? 'Email address' : 'Clinic / Hospital Email'}
+              {isPatient ? t('auth.emailLabel.patient') : t('auth.emailLabel.clinician')}
             </Text>
             <TextInput
               value={email}
               onChangeText={setEmail}
-              placeholder={isPatient ? 'you@example.com' : 'name@grhosp.on.ca'}
+              placeholder={
+                isPatient
+                  ? t('auth.emailPlaceholder.patient')
+                  : t('auth.emailPlaceholder.clinician')
+              }
               placeholderTextColor={COLORS.textPlaceholder}
               autoCapitalize="none"
               keyboardType="email-address"
@@ -160,12 +165,12 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
           </View>
 
           <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Password</Text>
+            <Text style={styles.label}>{t('auth.passwordLabel')}</Text>
             <View style={styles.passwordWrap}>
               <TextInput
                 value={password}
                 onChangeText={setPassword}
-                placeholder="Enter your password"
+                placeholder={t('auth.passwordPlaceholder')}
                 placeholderTextColor={COLORS.textPlaceholder}
                 secureTextEntry={!showPassword}
                 style={[styles.input, styles.passwordInput, styles.inputLight]}
@@ -175,7 +180,7 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
                 style={styles.showToggle}
               >
                 <Text style={styles.showToggleText}>
-                  {showPassword ? 'Hide' : 'Show'}
+                  {showPassword ? t('auth.hide') : t('auth.show')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -183,11 +188,11 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
 
           {isSignup && isPatient && (
             <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Re-enter your Password</Text>
+              <Text style={styles.label}>{t('auth.confirmPasswordLabel')}</Text>
               <TextInput
                 value={confirmPassword}
                 onChangeText={setConfirmPassword}
-                placeholder="Enter your password"
+                placeholder={t('auth.passwordPlaceholder')}
                 placeholderTextColor={COLORS.textPlaceholder}
                 secureTextEntry={!showPassword}
                 style={[styles.input, styles.inputLight]}
@@ -211,13 +216,11 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
                 >
                   {rememberMe && <Text style={styles.checkboxMark}>✓</Text>}
                 </View>
-                <Text style={styles.rememberText}>Remember me</Text>
+                <Text style={styles.rememberText}>{t('auth.rememberMe')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
-                onPress={() =>
-                  showToast('Password reset link sent if account exists.')
-                }
+                onPress={() => showToast(t('auth.forgotToast'))}
               >
                 <Text
                   style={[
@@ -225,7 +228,7 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
                     isPatient && styles.accentTextPatient,
                   ]}
                 >
-                  Forgot password?
+                  {t('auth.forgotPassword')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -244,7 +247,7 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
               <ActivityIndicator color="#ffffff" size="small" />
             ) : (
               <Text style={styles.submitBtnText}>
-                {isSignup ? 'Create Account' : 'Sign in'}
+                {isSignup ? t('auth.submit.signup') : t('auth.submit.login')}
               </Text>
             )}
           </TouchableOpacity>
@@ -254,11 +257,11 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
           <Text style={styles.switchAuthPrompt}>
             {!isSignup
               ? isPatient
-                ? 'New to PCMaternal? '
-                : 'Need clinic staff credentials? '
+                ? t('auth.switch.patientNew')
+                : t('auth.switch.clinicianNew')
               : isPatient
-              ? 'Already have an account? '
-              : 'Already have staff access? '}
+              ? t('auth.switch.patientHave')
+              : t('auth.switch.clinicianHave')}
           </Text>
           <TouchableOpacity
             onPress={() => setAuthMode(isSignup ? 'login' : 'signup')}
@@ -269,16 +272,14 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
                 isPatient && styles.accentTextPatient,
               ]}
             >
-              {!isSignup ? 'Create an account' : 'Sign In'}
+              {!isSignup ? t('auth.switch.createAction') : t('auth.switch.signInAction')}
             </Text>
           </TouchableOpacity>
         </View>
 
         {!isPatient && (
           <View style={styles.staffNoticeBox}>
-            <Text style={styles.staffNoticeText}>
-              PHIPA-protected clinical workspace • Authorized staff only
-            </Text>
+            <Text style={styles.staffNoticeText}>{t('auth.staffNotice')}</Text>
           </View>
         )}
       </View>
@@ -295,14 +296,12 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
             isPatient && styles.supportTextOnGradient,
           ]}
         >
-          Trouble signing in?{' '}
+          {t('auth.troubleSigningIn')}
         </Text>
         <TouchableOpacity
-          onPress={() =>
-            showToast('Clinic Support: (519) 555-0100 • Grand River Postpartum Clinic')
-          }
+          onPress={() => showToast(t('auth.supportToast'))}
         >
-          <Text style={styles.supportLink}>Contact support</Text>
+          <Text style={styles.supportLink}>{t('auth.contactSupport')}</Text>
         </TouchableOpacity>
       </View>
 
@@ -314,7 +313,7 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
               isPatient && styles.supportTextOnGradient,
             ]}
           >
-            {isPatient ? 'Demo mothers:' : 'Demo nurse:'}
+            {isPatient ? t('auth.demoMothers') : t('auth.demoNurse')}
           </Text>
           {isPatient ? (
             patients.map((p) => (
@@ -365,7 +364,9 @@ export const AuthScreen: React.FC<Props> = ({ navigation }) => {
       style={styles.flex}
     >
       <PortalHeader
-        portalLabel={isPatient ? 'Patient portal' : 'Clinician portal'}
+        portalLabel={
+          isPatient ? t('chrome.patientPortal') : t('chrome.clinicianPortal')
+        }
       />
       <ScrollView
         contentContainerStyle={styles.scrollContent}

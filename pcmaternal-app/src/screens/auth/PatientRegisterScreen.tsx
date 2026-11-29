@@ -17,6 +17,7 @@ import {
   PortalHeader,
 } from '../../components/PortalChrome';
 import { useAppState } from '../../context/AppStateContext';
+import { localizeDeliveryType } from '../../i18n/translations';
 import type { RootStackParamList } from '../../navigation/types';
 import { COLORS, RADII, SHADOWS } from '../../theme/tokens';
 import type { DeliveryType } from '../../types/models';
@@ -24,7 +25,8 @@ import type { DeliveryType } from '../../types/models';
 type Props = NativeStackScreenProps<RootStackParamList, 'PatientRegister'>;
 
 export const PatientRegisterScreen: React.FC<Props> = ({ navigation, route }) => {
-  const { completePatientRegistration, showToast, setAuthPortal } = useAppState();
+  const { completePatientRegistration, showToast, setAuthPortal, language, t } =
+    useAppState();
   const [fullName, setFullName] = useState('');
   const [dob, setDob] = useState('1997-08-22');
   const [deliveryDate, setDeliveryDate] = useState('2026-11-22');
@@ -34,11 +36,11 @@ export const PatientRegisterScreen: React.FC<Props> = ({ navigation, route }) =>
 
   const handleSubmit = async () => {
     if (!fullName.trim()) {
-      showToast('Please enter your full name.');
+      showToast(t('register.error.fullName'));
       return;
     }
     if (!phipaConsent) {
-      showToast('Please review and accept the consent notice.');
+      showToast(t('register.error.consent'));
       return;
     }
     await completePatientRegistration({
@@ -69,7 +71,7 @@ export const PatientRegisterScreen: React.FC<Props> = ({ navigation, route }) =>
 
   const regContent = (
     <>
-      <PortalHeader portalLabel="Patient portal" />
+      <PortalHeader portalLabel={t('chrome.patientPortal')} />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
@@ -79,23 +81,21 @@ export const PatientRegisterScreen: React.FC<Props> = ({ navigation, route }) =>
           <View style={styles.headerRow}>
             <View style={styles.headerTextWrap}>
               <View style={styles.badge}>
-                <Text style={styles.badgeText}>ONE-TIME REGISTRATION</Text>
+                <Text style={styles.badgeText}>{t('register.badge')}</Text>
               </View>
-              <Text style={styles.title}>Complete Your Profile</Text>
-              <Text style={styles.subtitle}>
-                Fill this in once so your care team has your delivery details ready.
-              </Text>
+              <Text style={styles.title}>{t('register.title')}</Text>
+              <Text style={styles.subtitle}>{t('register.subtitle')}</Text>
             </View>
             <PCMaternalLogo size={56} />
           </View>
 
           <View style={styles.form}>
             <View style={styles.field}>
-              <Text style={styles.label}>Full Name</Text>
+              <Text style={styles.label}>{t('register.fullName')}</Text>
               <TextInput
                 value={fullName}
                 onChangeText={setFullName}
-                placeholder="e.g., Hannah Brooks"
+                placeholder={t('register.fullNamePlaceholder')}
                 placeholderTextColor={COLORS.textPlaceholder}
                 style={styles.input}
               />
@@ -103,7 +103,7 @@ export const PatientRegisterScreen: React.FC<Props> = ({ navigation, route }) =>
 
             <View style={styles.twoCol}>
               <View style={[styles.field, styles.half]}>
-                <Text style={styles.label}>Delivery Date</Text>
+                <Text style={styles.label}>{t('register.deliveryDate')}</Text>
                 <TextInput
                   value={deliveryDate}
                   onChangeText={setDeliveryDate}
@@ -112,7 +112,7 @@ export const PatientRegisterScreen: React.FC<Props> = ({ navigation, route }) =>
                 />
               </View>
               <View style={[styles.field, styles.half]}>
-                <Text style={styles.label}>Date of Birth</Text>
+                <Text style={styles.label}>{t('register.dob')}</Text>
                 <TextInput
                   value={dob}
                   onChangeText={setDob}
@@ -123,7 +123,7 @@ export const PatientRegisterScreen: React.FC<Props> = ({ navigation, route }) =>
             </View>
 
             <View style={styles.field}>
-              <Text style={styles.label}>Delivery Type</Text>
+              <Text style={styles.label}>{t('register.deliveryType')}</Text>
               <View style={styles.segmentRow}>
                 {(['Vaginal Delivery', 'C-Section'] as DeliveryType[]).map((type) => {
                   const active = deliveryType === type;
@@ -139,7 +139,7 @@ export const PatientRegisterScreen: React.FC<Props> = ({ navigation, route }) =>
                           active && styles.segmentBtnTextActive,
                         ]}
                       >
-                        {type}
+                        {localizeDeliveryType(type, language)}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -148,7 +148,7 @@ export const PatientRegisterScreen: React.FC<Props> = ({ navigation, route }) =>
             </View>
 
             <View style={styles.field}>
-              <Text style={styles.label}>Phone Number (for checkup calls)</Text>
+              <Text style={styles.label}>{t('register.phone')}</Text>
               <TextInput
                 value={phone}
                 onChangeText={setPhone}
@@ -170,11 +170,7 @@ export const PatientRegisterScreen: React.FC<Props> = ({ navigation, route }) =>
               >
                 {phipaConsent && <Text style={styles.checkboxMark}>✓</Text>}
               </View>
-              <Text style={styles.consentText}>
-                I agree to share my check-in responses with my care team at Grand River
-                Postpartum Clinic. I understand this portal is not monitored 24/7 for
-                emergencies.
-              </Text>
+              <Text style={styles.consentText}>{t('register.consent')}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -182,7 +178,7 @@ export const PatientRegisterScreen: React.FC<Props> = ({ navigation, route }) =>
               onPress={handleSubmit}
               activeOpacity={0.85}
             >
-              <Text style={styles.submitBtnText}>Continue to My Portal</Text>
+              <Text style={styles.submitBtnText}>{t('register.submit')}</Text>
             </TouchableOpacity>
           </View>
         </View>

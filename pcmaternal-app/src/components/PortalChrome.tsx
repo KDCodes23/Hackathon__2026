@@ -7,7 +7,44 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { useAppState } from '../context/AppStateContext';
 import { COLORS, RADII } from '../theme/tokens';
+
+export const LanguageToggle: React.FC = () => {
+  const { language, setLanguage } = useAppState();
+  return (
+    <View style={styles.langToggle} accessibilityRole="tablist">
+      <TouchableOpacity
+        onPress={() => setLanguage('en')}
+        style={[styles.langBtn, language === 'en' && styles.langBtnActive]}
+        activeOpacity={0.8}
+      >
+        <Text
+          style={[
+            styles.langBtnText,
+            language === 'en' && styles.langBtnTextActive,
+          ]}
+        >
+          EN
+        </Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        onPress={() => setLanguage('fr')}
+        style={[styles.langBtn, language === 'fr' && styles.langBtnActive]}
+        activeOpacity={0.8}
+      >
+        <Text
+          style={[
+            styles.langBtnText,
+            language === 'fr' && styles.langBtnTextActive,
+          ]}
+        >
+          FR
+        </Text>
+      </TouchableOpacity>
+    </View>
+  );
+};
 
 interface PortalHeaderProps {
   portalLabel: string;
@@ -20,6 +57,7 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
 }) => {
   const { width } = useWindowDimensions();
   const isWide = width >= 720;
+  const { t } = useAppState();
 
   return (
     <View style={[styles.header, isWide && styles.headerWide]}>
@@ -30,9 +68,8 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
       </View>
 
       <View style={styles.rightGroup}>
-        {isWide && (
-          <Text style={styles.tagline}>Navigating maternity your way.</Text>
-        )}
+        {isWide && <Text style={styles.tagline}>{t('chrome.tagline')}</Text>}
+        <LanguageToggle />
         {rightSlot}
       </View>
     </View>
@@ -42,16 +79,17 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
 export const PortalFooter: React.FC = () => {
   const { width } = useWindowDimensions();
   const isWide = width >= 640;
+  const { t } = useAppState();
 
   return (
     <View style={[styles.footer, isWide && styles.footerWide]}>
-      <Text style={styles.footerText}>© 2026 PCMaternal. All rights reserved.</Text>
+      <Text style={styles.footerText}>{t('chrome.copyright')}</Text>
       <View style={styles.footerLinks}>
         <TouchableOpacity activeOpacity={0.7}>
-          <Text style={styles.footerLink}>Privacy policy</Text>
+          <Text style={styles.footerLink}>{t('chrome.privacy')}</Text>
         </TouchableOpacity>
         <TouchableOpacity activeOpacity={0.7}>
-          <Text style={styles.footerLink}>Terms of use</Text>
+          <Text style={styles.footerLink}>{t('chrome.terms')}</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -67,20 +105,22 @@ export const DemoSwitcherBar: React.FC<DemoSwitcherProps> = ({
   activeRoute,
   onSelect,
 }) => {
+  const { t, simulateAfterHours, toggleSimulateAfterHours } = useAppState();
+
   const items: Array<{
     key: DemoSwitcherProps['activeRoute'];
     label: string;
   }> = [
-    { key: 'patient-auth', label: '1. Patient Login' },
-    { key: 'patient-app', label: '2. Mother Portal' },
-    { key: 'clinician-auth', label: '3. Clinician Login' },
-    { key: 'clinician-app', label: '4. Clinician Portal' },
+    { key: 'patient-auth', label: t('demo.patientLogin') },
+    { key: 'patient-app', label: t('demo.motherPortal') },
+    { key: 'clinician-auth', label: t('demo.clinicianLogin') },
+    { key: 'clinician-app', label: t('demo.clinicianPortal') },
   ];
 
   return (
     <View style={styles.demoBar}>
       <View style={styles.demoBadge}>
-        <Text style={styles.demoBadgeText}>Demo Switcher</Text>
+        <Text style={styles.demoBadgeText}>{t('demo.badge')}</Text>
       </View>
       <View style={styles.demoButtons}>
         {items.map((item) => {
@@ -98,6 +138,24 @@ export const DemoSwitcherBar: React.FC<DemoSwitcherProps> = ({
             </TouchableOpacity>
           );
         })}
+
+        <TouchableOpacity
+          onPress={toggleSimulateAfterHours}
+          style={[
+            styles.demoBtn,
+            simulateAfterHours && styles.demoBtnAfterHoursActive,
+          ]}
+          activeOpacity={0.8}
+        >
+          <Text
+            style={[
+              styles.demoBtnText,
+              simulateAfterHours && styles.demoBtnAfterHoursText,
+            ]}
+          >
+            {simulateAfterHours ? t('demo.afterHoursOn') : t('demo.afterHoursOff')}
+          </Text>
+        </TouchableOpacity>
       </View>
     </View>
   );
@@ -143,11 +201,35 @@ const styles = StyleSheet.create({
   rightGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
   },
   tagline: {
     fontSize: 12,
     color: COLORS.textSubtle,
+  },
+  langToggle: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.cardBg,
+    borderWidth: 1,
+    borderColor: COLORS.inputBorder,
+    borderRadius: RADII.input,
+    padding: 2,
+  },
+  langBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  langBtnActive: {
+    backgroundColor: COLORS.primary,
+  },
+  langBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.textMuted,
+  },
+  langBtnTextActive: {
+    color: '#ffffff',
   },
   footer: {
     backgroundColor: COLORS.chromeBg,
@@ -226,5 +308,12 @@ const styles = StyleSheet.create({
   },
   demoBtnTextActive: {
     color: '#ffffff',
+  },
+  demoBtnAfterHoursActive: {
+    backgroundColor: COLORS.amberBg,
+    borderColor: COLORS.amberBorder,
+  },
+  demoBtnAfterHoursText: {
+    color: COLORS.amberText,
   },
 });

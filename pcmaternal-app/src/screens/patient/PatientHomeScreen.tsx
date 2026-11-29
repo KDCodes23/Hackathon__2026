@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { AfterHoursBanner } from '../../components/AfterHoursBanner';
 import { ImmediateCareModal } from '../../components/ImmediateCareModal';
 import { PCMaternalLogo } from '../../components/PCMaternalLogo';
 import {
@@ -19,6 +20,11 @@ import {
 } from '../../components/PortalChrome';
 import { DEFAULT_NURSE_NAME } from '../../data/seedDefaults';
 import { useAppState } from '../../context/AppStateContext';
+import {
+  localizeDeliveryType,
+  localizeQuestionnaire,
+  localizeResourceCategory,
+} from '../../i18n/translations';
 import type { RootStackParamList } from '../../navigation/types';
 import { COLORS, RADII, SHADOWS } from '../../theme/tokens';
 import type { AnswerMap } from '../../types/models';
@@ -42,7 +48,14 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
     signOut,
     setAuthPortal,
     showToast,
+    language,
+    t,
   } = useAppState();
+
+  const localizedQuestionnaire = useMemo(
+    () => localizeQuestionnaire(questionnaire, language),
+    [questionnaire, language]
+  );
 
   const pendingAssignments = useMemo(
     () => getPendingAssignmentsForPatient(activePatient.id),
@@ -52,9 +65,9 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
   const [quickConcernText, setQuickConcernText] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [quickCallRequested, setQuickCallRequested] = useState(false);
-  const [expandedVisitId, setExpandedVisitId] = useState<string | null>(
-    '66666666-6666-6666-6666-666666666603'
-  );
+  const [visitsOpen, setVisitsOpen] = useState(false);
+  const [guidesOpen, setGuidesOpen] = useState(false);
+  const [expandedVisitId, setExpandedVisitId] = useState<string | null>(null);
   const [showEmergencyModal, setShowEmergencyModal] = useState(false);
 
   const patientResponses = useMemo(
@@ -87,7 +100,7 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
 
   const handleQuickConcernSubmit = async () => {
     if (!quickConcernText.trim() && selectedTags.length === 0) {
-      showToast('Type a concern or select a topic tag first.');
+      showToast(t('home.toast.emptyConcern'));
       return;
     }
 
@@ -129,8 +142,9 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
     setQuickConcernText('');
     setSelectedTags([]);
     setQuickCallRequested(false);
+    setVisitsOpen(true);
     setExpandedVisitId(created.id);
-    showToast('Sent to your care team — awaiting nurse review.');
+    showToast(t('home.toast.concernSent'));
   };
 
   const handleSignOut = async () => {
@@ -161,16 +175,22 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
       />
 
       <PortalHeader
-        portalLabel="Patient portal"
+        portalLabel={t('chrome.patientPortal')}
         rightSlot={
           <View style={styles.headerRight}>
             <View style={styles.dayBadge}>
               <Text style={styles.dayBadgeText}>
-                DAY {activePatient.postpartumDay} • {activePatient.deliveryType.toUpperCase()}
+                {t('home.dayBadge', {
+                  day: activePatient.postpartumDay,
+                  deliveryType: localizeDeliveryType(
+                    activePatient.deliveryType,
+                    language
+                  ).toUpperCase(),
+                })}
               </Text>
             </View>
             <TouchableOpacity onPress={handleSignOut}>
-              <Text style={styles.signOutText}>Sign out</Text>
+              <Text style={styles.signOutText}>{t('chrome.signOut')}</Text>
             </TouchableOpacity>
           </View>
         }
@@ -186,15 +206,14 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
                 <View style={styles.welcomeTextWrap}>
                   <View style={styles.weekBadge}>
                     <Text style={styles.weekBadgeText}>
-                      PATIENT PORTAL • WEEK {weekNumber} OF 6
+                      {t('home.weekBadge', { week: weekNumber })}
                     </Text>
                   </View>
                   <Text style={styles.greeting}>
-                    Good morning, {activePatient.firstName}
+                    {t('home.greeting', { name: activePatient.firstName })}
                   </Text>
                   <Text style={styles.clinicSub}>
-                    Your care team at {activePatient.clinicName} is connected whenever you need
-                    support.
+                    {t('home.clinicSub', { clinic: activePatient.clinicName })}
                   </Text>
                 </View>
                 <PCMaternalLogo size={56} />
@@ -202,18 +221,24 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
 
               <View style={styles.milestoneStrip}>
                 <View style={styles.milestoneTile}>
-                  <Text style={styles.milestoneLabel}>DAY 3</Text>
-                  <Text style={styles.milestoneValue}>✓ Completed</Text>
+                  <Text style={styles.milestoneLabel}>{t('home.milestone.day3')}</Text>
+                  <Text style={styles.milestoneValue}>{t('home.milestone.completed')}</Text>
                 </View>
                 <View style={[styles.milestoneTile, styles.milestoneActive]}>
-                  <Text style={[styles.milestoneLabel, { color: COLORS.primary }]}>DAY 14</Text>
+                  <Text style={[styles.milestoneLabel, { color: COLORS.primary }]}>
+                    {t('home.milestone.day14')}
+                  </Text>
                   <Text style={[styles.milestoneValue, { fontWeight: '700' }]}>
-                    {activePatient.pingActive ? '● Ready Now' : '✓ Submitted'}
+                    {activePatient.pingActive
+                      ? t('home.milestone.readyNow')
+                      : t('home.milestone.submitted')}
                   </Text>
                 </View>
                 <View style={styles.milestoneTileMuted}>
-                  <Text style={styles.milestoneLabel}>WEEK 5</Text>
-                  <Text style={styles.milestoneValueMuted}>Upcoming</Text>
+                  <Text style={styles.milestoneLabel}>{t('home.milestone.week5')}</Text>
+                  <Text style={styles.milestoneValueMuted}>
+                    {t('home.milestone.upcoming')}
+                  </Text>
                 </View>
               </View>
             </View>
@@ -224,7 +249,7 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
                 <View style={styles.pingLeft}>
                   <View style={styles.pingDot} />
                   <View style={styles.flexOne}>
-                    <Text style={styles.pingEyebrow}>SCHEDULED CHECK-IN READY</Text>
+                    <Text style={styles.pingEyebrow}>{t('home.pingEyebrow')}</Text>
                     <Text style={styles.pingMsg}>{activePatient.pingMessage}</Text>
                   </View>
                 </View>
@@ -233,21 +258,26 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
                   onPress={() => navigation.navigate('FullCheckIn')}
                   activeOpacity={0.85}
                 >
-                  <Text style={styles.pingBtnText}>Start Check-In →</Text>
+                  <Text style={styles.pingBtnText}>{t('home.startCheckIn')}</Text>
                 </TouchableOpacity>
               </View>
             )}
 
             {/* Clinician-Assigned Questionnaires (e.g., EPDS or Custom Forms) */}
             {pendingAssignments.map((assign) => {
-              const assignedForm = getQuestionnaireById(assign.questionnaireId);
+              const assignedForm = localizeQuestionnaire(
+                getQuestionnaireById(assign.questionnaireId),
+                language
+              );
               return (
                 <View key={assign.id} style={styles.pingBanner}>
                   <View style={styles.pingLeft}>
                     <View style={styles.pingDot} />
                     <View style={styles.flexOne}>
                       <Text style={styles.pingEyebrow}>
-                        ASSIGNED BY {assign.assignedBy.toUpperCase()}
+                        {t('home.assignedEyebrow', {
+                          author: assign.assignedBy.toUpperCase(),
+                        })}
                       </Text>
                       <Text style={styles.pingMsg}>{assignedForm.title}</Text>
                       {Boolean(assign.note) && (
@@ -265,7 +295,7 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
                     }
                     activeOpacity={0.85}
                   >
-                    <Text style={styles.pingBtnText}>Start Form →</Text>
+                    <Text style={styles.pingBtnText}>{t('home.startForm')}</Text>
                   </TouchableOpacity>
                 </View>
               );
@@ -274,11 +304,15 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
             {/* Share a New Concern Anytime Composer */}
             <View style={styles.card}>
               <View style={styles.composerTopRow}>
-                <Text style={styles.composerLabel}>SHARE A NEW CONCERN ANYTIME</Text>
+                <Text style={styles.composerLabel}>{t('home.composerLabel')}</Text>
                 <TouchableOpacity onPress={() => navigation.navigate('FullCheckIn')}>
-                  <Text style={styles.fullFormLink}>Open full check-in form ↗</Text>
+                  <Text style={styles.fullFormLink}>{t('home.openFullForm')}</Text>
                 </TouchableOpacity>
               </View>
+
+              <AfterHoursBanner
+                onOpenEmergencyOptions={() => setShowEmergencyModal(true)}
+              />
 
               {selectedTags.length > 0 && (
                 <View style={styles.selectedChipsRow}>
@@ -298,16 +332,16 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
                 onChangeText={setQuickConcernText}
                 multiline
                 numberOfLines={3}
-                placeholder="What's on your mind today? Describe any symptoms or questions..."
+                placeholder={t('home.composerPlaceholder')}
                 placeholderTextColor={COLORS.textPlaceholder}
                 style={styles.composerInput}
                 textAlignVertical="top"
               />
 
               <View style={styles.tagSection}>
-                <Text style={styles.tagPrompt}>Tag a topic (optional):</Text>
+                <Text style={styles.tagPrompt}>{t('home.tagPrompt')}</Text>
                 <View style={styles.tagList}>
-                  {questionnaire.sections.map((sec) => {
+                  {localizedQuestionnaire.sections.map((sec) => {
                     const isUrgentPill = sec.id === 'urgent_safety';
                     const isSelected = selectedTags.includes(sec.tagLabel);
                     return (
@@ -359,7 +393,9 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
                       quickCallRequested && styles.callToggleTextActive,
                     ]}
                   >
-                    {quickCallRequested ? '✓ Call requested' : 'Request a call'}
+                    {quickCallRequested
+                      ? t('home.callRequestedChip')
+                      : t('home.requestCallChip')}
                   </Text>
                 </TouchableOpacity>
 
@@ -368,7 +404,7 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
                   onPress={handleQuickConcernSubmit}
                   activeOpacity={0.85}
                 >
-                  <Text style={styles.sendBtnText}>Send concern ↑</Text>
+                  <Text style={styles.sendBtnText}>{t('home.sendConcern')}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -376,14 +412,15 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
             {/* Safety Footer Note */}
             <View style={styles.safetyCard}>
               <Text style={styles.safetyText}>
-                <Text style={styles.boldPrimary}>Need immediate urgent care?</Text> This portal
-                is not monitored 24/7. Call <Text style={styles.boldPrimary}>911</Text> or visit
-                Emergency.
+                <Text style={styles.boldPrimary}>{t('home.safetyBold')}</Text>
+                {t('home.safetyMid')}
+                <Text style={styles.boldPrimary}>911</Text>
+                {t('home.safetyEnd')}
               </Text>
               <TouchableOpacity
                 onPress={() => void Linking.openURL('https://health811.ontario.ca/')}
               >
-                <Text style={styles.health811Link}>Ontario Health811 ↗</Text>
+                <Text style={styles.health811Link}>{t('home.health811Link')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -399,170 +436,200 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
                 <View style={styles.flexOne}>
                   <Text style={styles.nurseName}>{DEFAULT_NURSE_NAME}</Text>
                   <Text style={styles.nurseMeta}>
-                    Postpartum Care Nurse • {activePatient.clinicName}
+                    {t('home.nurseRole', { clinic: activePatient.clinicName })}
                   </Text>
                 </View>
               </View>
               <View style={styles.connectedBadge}>
-                <Text style={styles.connectedBadgeText}>CONNECTED</Text>
+                <Text style={styles.connectedBadgeText}>{t('home.connected')}</Text>
               </View>
             </View>
 
-            {/* Previous Visits & Updates Accordion */}
-            <View style={styles.accordionSection}>
-              <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>Previous visits & updates</Text>
-                <Text style={styles.sectionCount}>{patientResponses.length} total</Text>
-              </View>
+            {/* Previous Visits & Updates Dropdown (Collapsed by Default) */}
+            <View style={styles.accordionCard}>
+              <TouchableOpacity
+                onPress={() => setVisitsOpen((prev) => !prev)}
+                style={styles.dropdownHeader}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.sectionTitle}>{t('home.previousVisits')}</Text>
+                <View style={styles.dropdownHeaderRight}>
+                  <Text style={styles.sectionCount}>
+                    {t('home.totalCount', { count: patientResponses.length })}
+                  </Text>
+                  <Text style={styles.chevron}>{visitsOpen ? '▲' : '▼'}</Text>
+                </View>
+              </TouchableOpacity>
 
-              <View style={styles.accordionCard}>
-                {patientResponses.map((resp, idx) => {
-                  const isExpanded = expandedVisitId === resp.id;
-                  const statusStyle =
-                    resp.status === 'awaiting-review'
-                      ? styles.statusAmber
-                      : resp.status === 'call-requested'
-                      ? styles.statusSlate
-                      : styles.statusEmerald;
-                  const statusTextStyle =
-                    resp.status === 'awaiting-review'
-                      ? styles.statusAmberText
-                      : resp.status === 'call-requested'
-                      ? styles.statusSlateText
-                      : styles.statusEmeraldText;
-                  const statusLabel =
-                    resp.status === 'awaiting-review'
-                      ? 'Awaiting review'
-                      : resp.status === 'call-requested'
-                      ? 'Call scheduled'
-                      : 'Reviewed';
+              {visitsOpen && (
+                <View style={styles.dropdownBodyBorder}>
+                  {patientResponses.map((resp, idx) => {
+                    const isExpanded = expandedVisitId === resp.id;
+                    const statusStyle =
+                      resp.status === 'awaiting-review'
+                        ? styles.statusAmber
+                        : resp.status === 'call-requested'
+                        ? styles.statusSlate
+                        : styles.statusEmerald;
+                    const statusTextStyle =
+                      resp.status === 'awaiting-review'
+                        ? styles.statusAmberText
+                        : resp.status === 'call-requested'
+                        ? styles.statusSlateText
+                        : styles.statusEmeraldText;
+                    const statusLabel =
+                      resp.status === 'awaiting-review'
+                        ? t('common.awaitingReview')
+                        : resp.status === 'call-requested'
+                        ? t('common.callScheduled')
+                        : t('common.reviewed');
 
-                  return (
-                    <View
-                      key={resp.id}
-                      style={idx > 0 ? styles.accordionRowBorder : undefined}
-                    >
-                      <TouchableOpacity
-                        onPress={() =>
-                          setExpandedVisitId((prev) => (prev === resp.id ? null : resp.id))
-                        }
-                        style={styles.accordionTrigger}
-                        activeOpacity={0.75}
+                    return (
+                      <View
+                        key={resp.id}
+                        style={idx > 0 ? styles.accordionRowBorder : undefined}
                       >
-                        <View style={styles.flexOne}>
-                          <View style={styles.visitTitleRow}>
-                            <Text style={styles.visitTitle}>{resp.checkpointLabel}</Text>
-                            <Text style={styles.visitDate}>
-                              {new Date(resp.authored).toLocaleDateString([], {
-                                month: 'short',
-                                day: 'numeric',
-                              })}
-                            </Text>
-                          </View>
-                          <Text style={styles.visitPreview} numberOfLines={1}>
-                            "{resp.verbatimComment}"
-                          </Text>
-                        </View>
-
-                        <View style={styles.visitRight}>
-                          <View style={[styles.statusBadge, statusStyle]}>
-                            <Text style={[styles.statusBadgeText, statusTextStyle]}>
-                              {statusLabel}
-                            </Text>
-                          </View>
-                          <Text style={styles.chevron}>{isExpanded ? '▲' : '▼'}</Text>
-                        </View>
-                      </TouchableOpacity>
-
-                      {isExpanded && (
-                        <View style={styles.accordionBody}>
-                          <View style={styles.verbatimBox}>
-                            <Text style={styles.verbatimText}>
-                              <Text style={styles.boldPrimary}>What you shared: </Text>"
-                              {resp.verbatimComment}"
-                            </Text>
-                          </View>
-
-                          {resp.clinicianActions.length === 0 ? (
-                            <View style={styles.awaitingBox}>
-                              <Text style={styles.awaitingText}>
-                                Sent to your care team. A nurse will review this and follow up
-                                here.
+                        <TouchableOpacity
+                          onPress={() =>
+                            setExpandedVisitId((prev) => (prev === resp.id ? null : resp.id))
+                          }
+                          style={styles.accordionTrigger}
+                          activeOpacity={0.75}
+                        >
+                          <View style={styles.flexOne}>
+                            <View style={styles.visitTitleRow}>
+                              <Text style={styles.visitTitle}>{resp.checkpointLabel}</Text>
+                              <Text style={styles.visitDate}>
+                                {new Date(resp.authored).toLocaleDateString(
+                                  language === 'fr' ? 'fr-CA' : 'en-CA',
+                                  {
+                                    month: 'short',
+                                    day: 'numeric',
+                                  }
+                                )}
                               </Text>
                             </View>
-                          ) : (
-                            resp.clinicianActions.map((act) => (
-                              <View key={act.id} style={styles.nurseNoteBox}>
-                                <View style={styles.nurseNoteHeader}>
-                                  <Text style={styles.nurseNoteAuthor}>
-                                    Nurse Note • {act.author}
-                                  </Text>
-                                  {act.callRequestedByClinician && (
-                                    <View style={styles.callBadge}>
-                                      <Text style={styles.callBadgeText}>Call Requested</Text>
+                            <Text style={styles.visitPreview} numberOfLines={1}>
+                              "{resp.verbatimComment}"
+                            </Text>
+                          </View>
+
+                          <View style={styles.visitRight}>
+                            <View style={[styles.statusBadge, statusStyle]}>
+                              <Text style={[styles.statusBadgeText, statusTextStyle]}>
+                                {statusLabel}
+                              </Text>
+                            </View>
+                            <Text style={styles.chevron}>{isExpanded ? '▲' : '▼'}</Text>
+                          </View>
+                        </TouchableOpacity>
+
+                        {isExpanded && (
+                          <View style={styles.accordionBody}>
+                            <View style={styles.verbatimBox}>
+                              <Text style={styles.verbatimText}>
+                                <Text style={styles.boldPrimary}>
+                                  {t('home.whatYouShared')}
+                                </Text>
+                                "{resp.verbatimComment}"
+                              </Text>
+                            </View>
+
+                            {resp.clinicianActions.length === 0 ? (
+                              <View style={styles.awaitingBox}>
+                                <Text style={styles.awaitingText}>
+                                  {t('home.awaitingNote')}
+                                </Text>
+                              </View>
+                            ) : (
+                              resp.clinicianActions.map((act) => (
+                                <View key={act.id} style={styles.nurseNoteBox}>
+                                  <View style={styles.nurseNoteHeader}>
+                                    <Text style={styles.nurseNoteAuthor}>
+                                      {t('home.nurseNoteHeader', { author: act.author })}
+                                    </Text>
+                                    {act.callRequestedByClinician && (
+                                      <View style={styles.callBadge}>
+                                        <Text style={styles.callBadgeText}>
+                                          {t('common.callRequested')}
+                                        </Text>
+                                      </View>
+                                    )}
+                                  </View>
+                                  <Text style={styles.nurseNoteMsg}>{act.nurseMessage}</Text>
+
+                                  {act.assignedResourceIds.length > 0 && (
+                                    <View style={styles.guideLinksWrap}>
+                                      <Text style={styles.guideLinksTitle}>
+                                        {t('home.recommendedReading')}
+                                      </Text>
+                                      {act.assignedResourceIds.map((rid) => {
+                                        const rObj = resources.find((item) => item.id === rid);
+                                        if (!rObj) return null;
+                                        return (
+                                          <TouchableOpacity
+                                            key={rid}
+                                            onPress={() => void Linking.openURL(rObj.url)}
+                                            style={styles.guideLinkBtn}
+                                          >
+                                            <Text style={styles.guideLinkBtnText}>
+                                              {rObj.title}
+                                            </Text>
+                                            <Text style={styles.guideLinkArrow}>↗</Text>
+                                          </TouchableOpacity>
+                                        );
+                                      })}
                                     </View>
                                   )}
                                 </View>
-                                <Text style={styles.nurseNoteMsg}>{act.nurseMessage}</Text>
-
-                                {act.assignedResourceIds.length > 0 && (
-                                  <View style={styles.guideLinksWrap}>
-                                    <Text style={styles.guideLinksTitle}>
-                                      Recommended reading:
-                                    </Text>
-                                    {act.assignedResourceIds.map((rid) => {
-                                      const rObj = resources.find((item) => item.id === rid);
-                                      if (!rObj) return null;
-                                      return (
-                                        <TouchableOpacity
-                                          key={rid}
-                                          onPress={() => void Linking.openURL(rObj.url)}
-                                          style={styles.guideLinkBtn}
-                                        >
-                                          <Text style={styles.guideLinkBtnText}>
-                                            {rObj.title}
-                                          </Text>
-                                          <Text style={styles.guideLinkArrow}>↗</Text>
-                                        </TouchableOpacity>
-                                      );
-                                    })}
-                                  </View>
-                                )}
-                              </View>
-                            ))
-                          )}
-                        </View>
-                      )}
-                    </View>
-                  );
-                })}
-              </View>
+                              ))
+                            )}
+                          </View>
+                        )}
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
             </View>
 
-            {/* Your Assigned Guides Card */}
+            {/* Your Assigned Guides Dropdown (Collapsed by Default) */}
             {assignedResources.length > 0 && (
-              <View style={styles.guidesCard}>
-                <View style={styles.sectionHeader}>
-                  <Text style={styles.sectionTitle}>Your Assigned Guides</Text>
-                  <Text style={styles.sectionCount}>From your nurse</Text>
-                </View>
+              <View style={styles.accordionCard}>
+                <TouchableOpacity
+                  onPress={() => setGuidesOpen((prev) => !prev)}
+                  style={styles.dropdownHeader}
+                  activeOpacity={0.75}
+                >
+                  <Text style={styles.sectionTitle}>{t('home.assignedGuides')}</Text>
+                  <View style={styles.dropdownHeaderRight}>
+                    <Text style={styles.sectionCount}>
+                      {t('home.fromYourNurse')} ({assignedResources.length})
+                    </Text>
+                    <Text style={styles.chevron}>{guidesOpen ? '▲' : '▼'}</Text>
+                  </View>
+                </TouchableOpacity>
 
-                <View style={styles.guidesList}>
-                  {assignedResources.map((res) => (
-                    <TouchableOpacity
-                      key={res.id}
-                      onPress={() => void Linking.openURL(res.url)}
-                      style={styles.guideCardItem}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={styles.guideCategory}>{res.category}</Text>
-                      <View style={styles.guideTitleRow}>
-                        <Text style={styles.guideTitle}>{res.title}</Text>
-                        <Text style={styles.guideArrow}>↗</Text>
-                      </View>
-                    </TouchableOpacity>
-                  ))}
-                </View>
+                {guidesOpen && (
+                  <View style={styles.guidesDropdownBody}>
+                    {assignedResources.map((res) => (
+                      <TouchableOpacity
+                        key={res.id}
+                        onPress={() => void Linking.openURL(res.url)}
+                        style={styles.guideCardItem}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={styles.guideCategory}>
+                          {localizeResourceCategory(res.category, language)}
+                        </Text>
+                        <View style={styles.guideTitleRow}>
+                          <Text style={styles.guideTitle}>{res.title}</Text>
+                          <Text style={styles.guideArrow}>↗</Text>
+                        </View>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
               </View>
             )}
           </View>
@@ -951,6 +1018,29 @@ const styles = StyleSheet.create({
     borderRadius: RADII.listItem,
     overflow: 'hidden',
     ...SHADOWS.card,
+  },
+  dropdownHeader: {
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+  },
+  dropdownHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  dropdownBodyBorder: {
+    borderTopWidth: 1,
+    borderTopColor: COLORS.chromeBorder,
+  },
+  guidesDropdownBody: {
+    borderTopWidth: 1,
+    borderTopColor: COLORS.chromeBorder,
+    padding: 14,
+    gap: 8,
   },
   accordionRowBorder: {
     borderTopWidth: 1,

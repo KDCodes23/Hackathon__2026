@@ -12,6 +12,7 @@ import {
 } from '../data/seedDefaults';
 import { useAppState } from '../context/AppStateContext';
 import { COLORS, RADII } from '../theme/tokens';
+import { LanguageToggle } from './PortalChrome';
 
 interface ClinicianChromeProps {
   activeTab: 'inbox' | 'patient-chart' | 'clinic-setup';
@@ -26,7 +27,7 @@ export const ClinicianChrome: React.FC<ClinicianChromeProps> = ({
 }) => {
   const { width } = useWindowDimensions();
   const isWide = width >= 760;
-  const { patients, responses } = useAppState();
+  const { patients, responses, t } = useAppState();
 
   const awaitingCount = responses.filter((r) => r.status === 'awaiting-review').length;
   const callCount = responses.filter((r) => r.status === 'call-requested').length;
@@ -38,7 +39,9 @@ export const ClinicianChrome: React.FC<ClinicianChromeProps> = ({
         <View style={styles.brandRow}>
           <Text style={styles.brandTitle}>PCMaternal</Text>
           <View style={styles.divider} />
-          <Text style={styles.portalLabel}>Clinician portal • {DEFAULT_NURSE_NAME}</Text>
+          <Text style={styles.portalLabel}>
+            {t('chrome.clinicianPortal')} • {DEFAULT_NURSE_NAME}
+          </Text>
         </View>
 
         <View style={styles.tabGroup}>
@@ -52,7 +55,7 @@ export const ClinicianChrome: React.FC<ClinicianChromeProps> = ({
                 activeTab === 'inbox' && styles.tabTextActive,
               ]}
             >
-              Submitted Check-Ins ({awaitingCount} New)
+              {t('clinician.tab.inbox', { count: awaitingCount })}
             </Text>
           </TouchableOpacity>
 
@@ -69,7 +72,7 @@ export const ClinicianChrome: React.FC<ClinicianChromeProps> = ({
                 activeTab === 'patient-chart' && styles.tabTextActive,
               ]}
             >
-              Patient Charts
+              {t('clinician.tab.charts')}
             </Text>
           </TouchableOpacity>
 
@@ -86,12 +89,14 @@ export const ClinicianChrome: React.FC<ClinicianChromeProps> = ({
                 activeTab === 'clinic-setup' && styles.tabTextActive,
               ]}
             >
-              Clinic Forms & Resources
+              {t('clinician.tab.setup')}
             </Text>
           </TouchableOpacity>
 
+          <LanguageToggle />
+
           <TouchableOpacity onPress={onSignOut} style={styles.signOutBtn}>
-            <Text style={styles.signOutText}>Sign out</Text>
+            <Text style={styles.signOutText}>{t('chrome.signOut')}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -100,23 +105,23 @@ export const ClinicianChrome: React.FC<ClinicianChromeProps> = ({
         <View style={styles.shiftInner}>
           <Text style={styles.shiftClinicText}>
             <Text style={styles.shiftClinicBold}>{DEFAULT_CLINIC_NAME}: </Text>
-            {patients.length} Active Postpartum Mothers
+            {t('clinician.activeMothers', { count: patients.length })}
           </Text>
 
           <View style={styles.shiftBadges}>
             <View style={[styles.statPill, styles.statAmber]}>
               <Text style={[styles.statPillText, { color: COLORS.amberText }]}>
-                {awaitingCount} Needs Review
+                {t('clinician.stat.needsReview', { count: awaitingCount })}
               </Text>
             </View>
             <View style={[styles.statPill, styles.statWhite]}>
               <Text style={[styles.statPillText, { color: COLORS.primary }]}>
-                {callCount} Call Requested
+                {t('clinician.stat.callRequested', { count: callCount })}
               </Text>
             </View>
             <View style={[styles.statPill, styles.statEmerald]}>
               <Text style={[styles.statPillText, { color: COLORS.emeraldText }]}>
-                {reviewedCount} Reviewed
+                {t('clinician.stat.reviewed', { count: reviewedCount })}
               </Text>
             </View>
           </View>

@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useAppState } from '../context/AppStateContext';
 import { COLORS, RADII, SHADOWS } from '../theme/tokens';
 
 interface ImmediateCareModalProps {
@@ -22,6 +23,7 @@ export const ImmediateCareModal: React.FC<ImmediateCareModalProps> = ({
   visible,
   onClose,
 }) => {
+  const { t } = useAppState();
   const handleCall = (number: string) => {
     void Linking.openURL(`tel:${number}`);
   };
@@ -36,25 +38,25 @@ export const ImmediateCareModal: React.FC<ImmediateCareModalProps> = ({
       <View style={styles.backdrop}>
         <View style={styles.card}>
           <View style={styles.badge}>
-            <Text style={styles.badgeText}>IMMEDIATE CARE GUIDANCE</Text>
+            <Text style={styles.badgeText}>{t('care.badge')}</Text>
           </View>
 
-          <Text style={styles.title}>
-            Take a breath — let's get you supported right away
-          </Text>
+          <Text style={styles.title}>{t('care.title')}</Text>
 
           <Text style={styles.bodyText}>
-            You selected a symptom that is safest to have checked in person today. Because{' '}
-            <Text style={styles.bold}>this portal is not monitored 24/7</Text>, we don't want
-            you waiting on a message reply.
+            {t('care.bodyPrefix')}
+            <Text style={styles.bold}>{t('care.bodyBold')}</Text>
+            {t('care.bodySuffix')}
           </Text>
 
           <View style={styles.callout}>
             <Text style={styles.calloutText}>
-              If you are experiencing these symptoms right now, please call{' '}
-              <Text style={styles.bold}>911</Text>, visit your nearest Emergency Department, or
-              speak with a registered nurse 24/7 at{' '}
-              <Text style={styles.bold}>Ontario Health811 (811)</Text>.
+              {t('care.calloutPrefix')}
+              <Text style={styles.bold}>911</Text>
+              {t('care.calloutMid1')}
+              <Text style={styles.bold}>9-8-8</Text>
+              {t('care.calloutMid2')}
+              <Text style={styles.bold}>{t('care.health811')}</Text>.
             </Text>
           </View>
 
@@ -64,7 +66,7 @@ export const ImmediateCareModal: React.FC<ImmediateCareModalProps> = ({
               onPress={() => handleCall('911')}
               activeOpacity={0.85}
             >
-              <Text style={styles.btnWhiteText}>Call 911</Text>
+              <Text style={styles.btnWhiteText}>{t('care.call911')}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -72,7 +74,7 @@ export const ImmediateCareModal: React.FC<ImmediateCareModalProps> = ({
               onPress={() => handleCall('811')}
               activeOpacity={0.85}
             >
-              <Text style={styles.btnWhiteText}>Call Health811 (811)</Text>
+              <Text style={styles.btnWhiteText}>{t('care.call811')}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -80,7 +82,7 @@ export const ImmediateCareModal: React.FC<ImmediateCareModalProps> = ({
               onPress={onClose}
               activeOpacity={0.85}
             >
-              <Text style={styles.btnOutlineText}>Go Back</Text>
+              <Text style={styles.btnOutlineText}>{t('care.goBack')}</Text>
             </TouchableOpacity>
           </View>
         </View>

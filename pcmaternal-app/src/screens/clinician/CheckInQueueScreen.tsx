@@ -12,6 +12,10 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { ClinicianChrome } from '../../components/ClinicianChrome';
 import { DemoSwitcherBar, PortalFooter } from '../../components/PortalChrome';
 import { useAppState } from '../../context/AppStateContext';
+import {
+  localizeDeliveryType,
+  localizeResourceCategory,
+} from '../../i18n/translations';
 import type { RootStackParamList } from '../../navigation/types';
 import { COLORS, RADII, SHADOWS } from '../../theme/tokens';
 
@@ -31,6 +35,8 @@ export const CheckInQueueScreen: React.FC<Props> = ({ navigation }) => {
     signOut,
     setAuthPortal,
     showToast,
+    language,
+    t,
   } = useAppState();
 
   const [filterPatientId, setFilterPatientId] = useState<string>('all');
@@ -73,8 +79,8 @@ export const CheckInQueueScreen: React.FC<Props> = ({ navigation }) => {
     setNurseNoteDraft('');
     showToast(
       requestCall
-        ? `Checkup call requested for ${pat.fullName}.`
-        : `Message & resources sent to ${pat.fullName}.`
+        ? t('queue.toast.callRequested', { name: pat.fullName })
+        : t('queue.toast.messageSent', { name: pat.fullName })
     );
   };
 
@@ -120,8 +126,10 @@ export const CheckInQueueScreen: React.FC<Props> = ({ navigation }) => {
           {/* LEFT QUEUE COLUMN */}
           <View style={[styles.queueCol, isTwoCol && styles.queueColWide]}>
             <View style={styles.queueHeader}>
-              <Text style={styles.queueTitle}>SUBMITTED CHECK-INS</Text>
-              <Text style={styles.queueCount}>{patients.length} active mothers</Text>
+              <Text style={styles.queueTitle}>{t('queue.title')}</Text>
+              <Text style={styles.queueCount}>
+                {t('queue.activeMothers', { count: patients.length })}
+              </Text>
             </View>
 
             {/* Multi-Mother Caseload Filter Strip */}
@@ -139,7 +147,7 @@ export const CheckInQueueScreen: React.FC<Props> = ({ navigation }) => {
                     filterPatientId === 'all' && styles.filterChipTextActive,
                   ]}
                 >
-                  All Mothers ({patients.length})
+                  {t('queue.allMothers', { count: patients.length })}
                 </Text>
               </TouchableOpacity>
 
@@ -163,7 +171,8 @@ export const CheckInQueueScreen: React.FC<Props> = ({ navigation }) => {
                         isSelected && styles.filterChipTextActive,
                       ]}
                     >
-                      {p.firstName} (D{p.postpartumDay})
+                      {p.firstName} ({language === 'fr' ? 'J' : 'D'}
+                      {p.postpartumDay})
                       {pendingCount > 0 ? ` • ${pendingCount}` : ''}
                     </Text>
                   </TouchableOpacity>
@@ -178,10 +187,10 @@ export const CheckInQueueScreen: React.FC<Props> = ({ navigation }) => {
 
               const statusBadge =
                 r.status === 'awaiting-review'
-                  ? { label: 'Needs Review', bg: styles.bgAmber, txt: styles.txtAmber }
+                  ? { label: t('common.needsReview'), bg: styles.bgAmber, txt: styles.txtAmber }
                   : r.status === 'call-requested'
-                  ? { label: 'Call Requested', bg: styles.bgSlate, txt: styles.txtSlate }
-                  : { label: 'Reviewed', bg: styles.bgEmerald, txt: styles.txtEmerald };
+                  ? { label: t('common.callRequested'), bg: styles.bgSlate, txt: styles.txtSlate }
+                  : { label: t('common.reviewed'), bg: styles.bgEmerald, txt: styles.txtEmerald };
 
               return (
                 <TouchableOpacity
@@ -207,10 +216,13 @@ export const CheckInQueueScreen: React.FC<Props> = ({ navigation }) => {
 
                   <Text style={styles.queueMeta}>
                     {r.checkpointLabel} •{' '}
-                    {new Date(r.authored).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
+                    {new Date(r.authored).toLocaleTimeString(
+                      language === 'fr' ? 'fr-CA' : 'en-CA',
+                      {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      }
+                    )}
                   </Text>
 
                   {diffs.length > 0 && (
@@ -224,7 +236,9 @@ export const CheckInQueueScreen: React.FC<Props> = ({ navigation }) => {
                   )}
 
                   {r.patientCallRequested && (
-                    <Text style={styles.callRequestedHint}>Patient requested a call</Text>
+                    <Text style={styles.callRequestedHint}>
+                      {t('queue.patientRequestedCall')}
+                    </Text>
                   )}
                 </TouchableOpacity>
               );
@@ -237,6 +251,25 @@ export const CheckInQueueScreen: React.FC<Props> = ({ navigation }) => {
               const pat =
                 patients.find((p) => p.id === activeReviewResp.patientId) ?? patients[0];
               const diffs = computeDiffsForSubmission(activeReviewResp);
+              const ans = activeReviewResp.answers;
+              const hasStitchesIssue = Boolean(
+                ans.incisionConcern ||
+                  ans.stitchesPain ||
+                  ans.stitchesSwollen ||
+                  ans.stitchesHot ||
+                  ans.stitchesRedness ||
+                  ans.stitchesPus ||
+                  ans.stitchesSmell
+              );
+              const hasFeedingIssue = Boolean(
+                ans.feedingConcern ||
+                  ans.breastPain ||
+                  ans.breastRedWarm ||
+                  ans.breastHardLump ||
+                  ans.breastFluLike ||
+                  ans.nippleCracked ||
+                  ans.breastPusDischarge
+              );
 
               return (
                 <View style={[styles.detailCard, isTwoCol && styles.detailCardWide]}>
@@ -252,13 +285,18 @@ export const CheckInQueueScreen: React.FC<Props> = ({ navigation }) => {
                         </TouchableOpacity>
                         <View style={styles.patientMetaBadge}>
                           <Text style={styles.patientMetaBadgeText}>
-                            Day {pat.postpartumDay} • {pat.deliveryType} • {pat.phone}
+                            {t('common.day', { day: pat.postpartumDay })} •{' '}
+                            {localizeDeliveryType(pat.deliveryType, language)} • {pat.phone}
                           </Text>
                         </View>
                       </View>
                       <Text style={styles.detailSub}>
-                        {activeReviewResp.checkpointLabel} • Submitted{' '}
-                        {new Date(activeReviewResp.authored).toLocaleString()}
+                        {t('queue.submittedAt', {
+                          checkpoint: activeReviewResp.checkpointLabel,
+                          time: new Date(activeReviewResp.authored).toLocaleString(
+                            language === 'fr' ? 'fr-CA' : 'en-CA'
+                          ),
+                        })}
                       </Text>
                     </View>
 
@@ -277,7 +315,9 @@ export const CheckInQueueScreen: React.FC<Props> = ({ navigation }) => {
                             pat.pingActive && styles.pingInviteTextActive,
                           ]}
                         >
-                          {pat.pingActive ? '✓ Check-In Invited' : 'Invite Check-In'}
+                          {pat.pingActive
+                            ? t('queue.checkInInvited')
+                            : t('queue.inviteCheckIn')}
                         </Text>
                       </TouchableOpacity>
 
@@ -287,7 +327,9 @@ export const CheckInQueueScreen: React.FC<Props> = ({ navigation }) => {
                         }
                         style={styles.openChartBtn}
                       >
-                        <Text style={styles.openChartBtnText}>Open Full Patient Chart →</Text>
+                        <Text style={styles.openChartBtnText}>
+                          {t('queue.openFullChart')}
+                        </Text>
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -295,7 +337,7 @@ export const CheckInQueueScreen: React.FC<Props> = ({ navigation }) => {
                   {diffs.length > 0 && (
                     <View style={styles.diffsBox}>
                       <Text style={styles.diffsBoxTitle}>
-                        CHANGES SINCE PREVIOUS CHECK-IN
+                        {t('queue.changesTitle')}
                       </Text>
                       <View style={styles.diffsGrid}>
                         {diffs.map((d, i) => (
@@ -310,74 +352,82 @@ export const CheckInQueueScreen: React.FC<Props> = ({ navigation }) => {
 
                   <View style={styles.summaryGrid}>
                     <View style={styles.summaryBox}>
-                      <Text style={styles.summaryBoxTitle}>PHYSICAL & HEADACHE</Text>
+                      <Text style={styles.summaryBoxTitle}>
+                        {t('queue.summaryPhysical')}
+                      </Text>
                       <Text style={styles.summaryLine}>
-                        • Pain Score:{' '}
+                        • {t('queue.painScore')}{' '}
                         <Text style={styles.bold}>
-                          {String(activeReviewResp.answers.painScore ?? 0)}/10
+                          {String(ans.painScore ?? 0)}/10
                         </Text>
                       </Text>
                       <Text style={styles.summaryLine}>
-                        • Persistent Headache:{' '}
+                        • {t('queue.persistentHeadache')}{' '}
                         <Text style={styles.bold}>
-                          {activeReviewResp.answers.persistentHeadache ? 'Yes' : 'No'}
+                          {ans.persistentHeadache ? t('common.yes') : t('common.no')}
                         </Text>
                       </Text>
                       <Text style={styles.summaryLine}>
-                        • Incision/Perineal Concern:{' '}
+                        • {t('queue.stitchesConcern')}{' '}
                         <Text style={styles.bold}>
-                          {activeReviewResp.answers.incisionConcern ? 'Yes' : 'No'}
+                          {hasStitchesIssue ? t('common.yes') : t('common.no')}
                         </Text>
                       </Text>
                       <Text style={styles.summaryLine}>
-                        • Bleeding Increase:{' '}
+                        • {t('queue.bleedingIncrease')}{' '}
                         <Text style={styles.bold}>
-                          {activeReviewResp.answers.bleedingIncrease ? 'Yes' : 'No'}
+                          {ans.bleedingIncrease ? t('common.yes') : t('common.no')}
                         </Text>
                       </Text>
                     </View>
 
                     <View style={styles.summaryBox}>
-                      <Text style={styles.summaryBoxTitle}>WELL-BEING & FEEDING</Text>
+                      <Text style={styles.summaryBoxTitle}>
+                        {t('queue.summaryWellbeing')}
+                      </Text>
                       <Text style={styles.summaryLine}>
-                        • Emotional Well-Being:{' '}
+                        • {t('queue.emotionalWellbeing')}{' '}
                         <Text style={styles.bold}>
-                          {String(activeReviewResp.answers.moodScore ?? 0)}/5
+                          {String(ans.moodScore ?? 0)}/5
                         </Text>
                       </Text>
                       <Text style={styles.summaryLine}>
-                        • Feeding Concern:{' '}
+                        • {t('queue.breastfeedingConcern')}{' '}
                         <Text style={styles.bold}>
-                          {activeReviewResp.answers.feedingConcern ? 'Yes' : 'No'}
+                          {hasFeedingIssue ? t('common.yes') : t('common.no')}
                         </Text>
                       </Text>
                       <Text style={styles.summaryLine}>
-                        • Patient Requested Call:{' '}
+                        • {t('queue.patientCallRequested')}{' '}
                         <Text style={styles.bold}>
-                          {activeReviewResp.patientCallRequested ? 'Yes' : 'No'}
+                          {activeReviewResp.patientCallRequested
+                            ? t('common.yes')
+                            : t('common.no')}
                         </Text>
                       </Text>
                     </View>
                   </View>
 
                   <View style={styles.notesBox}>
-                    <Text style={styles.notesTitle}>PATIENT'S NOTES</Text>
+                    <Text style={styles.notesTitle}>{t('queue.patientNotes')}</Text>
                     <Text style={styles.notesBody}>
                       "{activeReviewResp.verbatimComment}"
                     </Text>
                     <Text style={styles.hashText}>
-                      SHA-256 Integrity: {activeReviewResp.integrityHash.slice(0, 16)}…
+                      {t('queue.shaLabel', {
+                        hash: activeReviewResp.integrityHash.slice(0, 16),
+                      })}
                     </Text>
                   </View>
 
                   <View style={styles.followUpSection}>
-                    <Text style={styles.followUpTitle}>FOLLOW-UP ACTIONS</Text>
+                    <Text style={styles.followUpTitle}>{t('queue.followUpTitle')}</Text>
                     <TextInput
                       value={nurseNoteDraft}
                       onChangeText={setNurseNoteDraft}
                       multiline
                       numberOfLines={2}
-                      placeholder={`Write a message to ${pat.firstName} (optional)...`}
+                      placeholder={t('queue.nursePlaceholder', { name: pat.firstName })}
                       placeholderTextColor={COLORS.textPlaceholder}
                       style={styles.nurseInput}
                       textAlignVertical="top"
@@ -385,7 +435,7 @@ export const CheckInQueueScreen: React.FC<Props> = ({ navigation }) => {
 
                     <View style={styles.attachWrap}>
                       <Text style={styles.attachLabel}>
-                        Attach Resources from Clinic Library:
+                        {t('queue.attachResources')}
                       </Text>
                       <View style={styles.resourcePills}>
                         {resources.map((res) => {
@@ -412,7 +462,7 @@ export const CheckInQueueScreen: React.FC<Props> = ({ navigation }) => {
                                 ]}
                               >
                                 {checked ? '✓ ' : '+ '}
-                                {res.category}
+                                {localizeResourceCategory(res.category, language)}
                               </Text>
                             </TouchableOpacity>
                           );
@@ -426,14 +476,14 @@ export const CheckInQueueScreen: React.FC<Props> = ({ navigation }) => {
                         style={styles.btnPrimary}
                         activeOpacity={0.85}
                       >
-                        <Text style={styles.btnText}>Request Checkup Call</Text>
+                        <Text style={styles.btnText}>{t('queue.btnRequestCall')}</Text>
                       </TouchableOpacity>
                       <TouchableOpacity
                         onPress={() => handleAction(false)}
                         style={styles.btnSecondary}
                         activeOpacity={0.85}
                       >
-                        <Text style={styles.btnText}>Send Message & Resources</Text>
+                        <Text style={styles.btnText}>{t('queue.btnSendMessage')}</Text>
                       </TouchableOpacity>
                     </View>
                   </View>

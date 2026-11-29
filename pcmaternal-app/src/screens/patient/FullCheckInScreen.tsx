@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import Slider from '@react-native-community/slider';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { AfterHoursBanner } from '../../components/AfterHoursBanner';
 import { ImmediateCareModal } from '../../components/ImmediateCareModal';
 import { PCMaternalLogo } from '../../components/PCMaternalLogo';
 import {
@@ -17,6 +18,7 @@ import {
   PortalHeader,
 } from '../../components/PortalChrome';
 import { useAppState } from '../../context/AppStateContext';
+import { localizeQuestionnaire } from '../../i18n/translations';
 import {
   evaluateQuestionnaireUrgentFlags,
   getInitialAnswersForQuestionnaire,
@@ -37,11 +39,17 @@ export const FullCheckInScreen: React.FC<Props> = ({ navigation, route }) => {
     submitCheckIn,
     setAuthPortal,
     showToast,
+    language,
+    t,
   } = useAppState();
 
-  const activeForm = route.params?.questionnaireId
+  const rawForm = route.params?.questionnaireId
     ? getQuestionnaireById(route.params.questionnaireId)
     : questionnaire;
+  const activeForm = useMemo(
+    () => localizeQuestionnaire(rawForm, language),
+    [rawForm, language]
+  );
   const assignmentId = route.params?.assignmentId;
 
   const [answers, setAnswers] = useState<AnswerMap>(() =>
@@ -152,7 +160,7 @@ export const FullCheckInScreen: React.FC<Props> = ({ navigation, route }) => {
       assignmentId,
     });
 
-    showToast(`${activeForm.title} submitted to your care team.`);
+    showToast(t('checkin.toast.submitted', { title: activeForm.title }));
     navigation.navigate('PatientHome');
   };
 
@@ -176,13 +184,13 @@ export const FullCheckInScreen: React.FC<Props> = ({ navigation, route }) => {
       />
 
       <PortalHeader
-        portalLabel="Patient portal"
+        portalLabel={t('chrome.patientPortal')}
         rightSlot={
           <TouchableOpacity
             onPress={() => navigation.navigate('PatientHome')}
             style={styles.backBtn}
           >
-            <Text style={styles.backBtnText}>← Back to Home</Text>
+            <Text style={styles.backBtnText}>{t('chrome.backToHome')}</Text>
           </TouchableOpacity>
         }
       />
@@ -194,8 +202,8 @@ export const FullCheckInScreen: React.FC<Props> = ({ navigation, route }) => {
               <View style={styles.dayBadge}>
                 <Text style={styles.dayBadgeText}>
                   {activeForm.isDefault
-                    ? `POSTPARTUM DAY ${activePatient.postpartumDay} CHECK-IN`
-                    : `CLINICIAN-ASSIGNED QUESTIONNAIRE • DAY ${activePatient.postpartumDay}`}
+                    ? t('checkin.badge.default', { day: activePatient.postpartumDay })
+                    : t('checkin.badge.assigned', { day: activePatient.postpartumDay })}
                 </Text>
               </View>
               <Text style={styles.title}>{activeForm.title}</Text>
@@ -206,6 +214,10 @@ export const FullCheckInScreen: React.FC<Props> = ({ navigation, route }) => {
             </View>
             <PCMaternalLogo size={50} />
           </View>
+
+          <AfterHoursBanner
+            onOpenEmergencyOptions={() => setShowEmergencyModal(true)}
+          />
 
           {activeForm.sections.map((sec) => {
             const visibleQuestions = sec.questions.filter((q) =>
@@ -250,7 +262,7 @@ export const FullCheckInScreen: React.FC<Props> = ({ navigation, route }) => {
                                     val === false && styles.boolBtnTextActive,
                                   ]}
                                 >
-                                  No
+                                  {t('common.no')}
                                 </Text>
                               </TouchableOpacity>
                               <TouchableOpacity
@@ -266,7 +278,7 @@ export const FullCheckInScreen: React.FC<Props> = ({ navigation, route }) => {
                                     val === true && styles.boolBtnTextActive,
                                   ]}
                                 >
-                                  Yes
+                                  {t('common.yes')}
                                 </Text>
                               </TouchableOpacity>
                             </View>
@@ -282,17 +294,19 @@ export const FullCheckInScreen: React.FC<Props> = ({ navigation, route }) => {
                             <Text style={styles.urgentInlineText}>
                               {isMentalHealthUrgent ? (
                                 <>
-                                  You are not alone — support is available right now. Please call{' '}
-                                  <Text style={styles.bold}>911</Text>, call or text{' '}
-                                  <Text style={styles.bold}>9-8-8</Text> (Suicide Crisis Helpline),
-                                  or call <Text style={styles.bold}>811</Text> (Health811), as this
-                                  portal is not monitored 24/7.
+                                  {t('checkin.urgentMentalPrefix')}
+                                  <Text style={styles.bold}>911</Text>
+                                  {t('checkin.urgentMentalMid1')}
+                                  <Text style={styles.bold}>9-8-8</Text>
+                                  {t('checkin.urgentMentalMid2')}
+                                  <Text style={styles.bold}>811</Text>
+                                  {t('checkin.urgentMentalEnd')}
                                 </>
                               ) : (
                                 <>
-                                  If you are experiencing this right now, it is safest to get checked
-                                  in person today (call <Text style={styles.bold}>911</Text> or visit
-                                  urgent care), as this portal is not monitored 24/7.
+                                  {t('checkin.urgentPhysPrefix')}
+                                  <Text style={styles.bold}>911</Text>
+                                  {t('checkin.urgentPhysEnd')}
                                 </>
                               )}
                             </Text>
@@ -388,15 +402,13 @@ export const FullCheckInScreen: React.FC<Props> = ({ navigation, route }) => {
 
           {/* Free-text Verbatim Comment */}
           <View style={styles.sectionCard}>
-            <Text style={styles.commentPrompt}>
-              Anything else you want your nurse to know?
-            </Text>
+            <Text style={styles.commentPrompt}>{t('checkin.commentPrompt')}</Text>
             <TextInput
               value={comment}
               onChangeText={setComment}
               multiline
               numberOfLines={3}
-              placeholder="Describe how you're feeling in your own words..."
+              placeholder={t('checkin.commentPlaceholder')}
               placeholderTextColor={COLORS.textPlaceholder}
               style={styles.commentInput}
               textAlignVertical="top"
@@ -409,24 +421,23 @@ export const FullCheckInScreen: React.FC<Props> = ({ navigation, route }) => {
               <View style={[styles.checkbox, callRequested && styles.checkboxChecked]}>
                 {callRequested && <Text style={styles.checkboxMark}>✓</Text>}
               </View>
-              <Text style={styles.callCheckText}>
-                I would appreciate a quick checkup call if my nurse thinks it is helpful
-              </Text>
+              <Text style={styles.callCheckText}>{t('checkin.callCheckText')}</Text>
             </TouchableOpacity>
           </View>
 
           {hasUrgentRedFlag && (
             <View style={styles.careNoteBanner}>
               <Text style={styles.careNoteText}>
-                <Text style={styles.bold}>A quick care note: </Text>
-                One of your answers is best evaluated in person right away rather than waiting
-                for a portal reply.
+                <Text style={styles.bold}>{t('checkin.careNoteBold')}</Text>
+                {t('checkin.careNoteText')}
               </Text>
               <TouchableOpacity
                 onPress={() => setShowEmergencyModal(true)}
                 style={styles.careOptionsBtn}
               >
-                <Text style={styles.careOptionsBtnText}>See Care Options</Text>
+                <Text style={styles.careOptionsBtnText}>
+                  {t('checkin.seeCareOptions')}
+                </Text>
               </TouchableOpacity>
             </View>
           )}
@@ -436,7 +447,7 @@ export const FullCheckInScreen: React.FC<Props> = ({ navigation, route }) => {
               onPress={() => navigation.navigate('PatientHome')}
               style={styles.cancelBtn}
             >
-              <Text style={styles.cancelBtnText}>Cancel</Text>
+              <Text style={styles.cancelBtnText}>{t('common.cancel')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               onPress={handleSubmit}
@@ -444,7 +455,9 @@ export const FullCheckInScreen: React.FC<Props> = ({ navigation, route }) => {
               activeOpacity={0.85}
             >
               <Text style={styles.submitBtnText}>
-                {hasUrgentRedFlag ? 'Review Immediate Care Options' : 'Submit Check-In'}
+                {hasUrgentRedFlag
+                  ? t('checkin.submitUrgent')
+                  : t('checkin.submitNormal')}
               </Text>
             </TouchableOpacity>
           </View>

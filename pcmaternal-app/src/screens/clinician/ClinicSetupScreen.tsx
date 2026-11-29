@@ -14,6 +14,10 @@ import { ClinicianChrome } from '../../components/ClinicianChrome';
 import { DemoSwitcherBar, PortalFooter } from '../../components/PortalChrome';
 import { useAppState } from '../../context/AppStateContext';
 import { DEFAULT_CLINIC_ID } from '../../data/seedDefaults';
+import {
+  localizeQuestionnaire,
+  localizeResourceCategory,
+} from '../../i18n/translations';
 import type { RootStackParamList } from '../../navigation/types';
 import { COLORS, RADII, SHADOWS } from '../../theme/tokens';
 import type { QuestionItem, QuestionnaireTemplate, QuestionType } from '../../types/models';
@@ -96,12 +100,17 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
     signOut,
     setAuthPortal,
     showToast,
+    language,
+    t,
   } = useAppState();
+
+  const localizedForms = questionnaires.map((q) => localizeQuestionnaire(q, language));
 
   // Active form being inspected / edited in left card
   const [selectedFormId, setSelectedFormId] = useState<string>(questionnaire.id);
   const inspectedForm =
-    questionnaires.find((q) => q.id === selectedFormId) ?? questionnaire;
+    localizedForms.find((q) => q.id === selectedFormId) ??
+    localizeQuestionnaire(questionnaire, language);
 
   const [newQuestionSection, setNewQuestionSection] = useState(
     inspectedForm.sections[0]?.id ?? 'physical'
@@ -157,7 +166,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
   const handleStageDraftQuestion = () => {
     const label = draftQuestionLabel.trim();
     if (!label) {
-      showToast('Enter a question prompt first.');
+      showToast(t('setup.toast.enterPrompt'));
       return;
     }
 
@@ -178,7 +187,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
         .map((s) => s.trim())
         .filter(Boolean);
       if (parsedOpts.length < 2) {
-        showToast('Enter at least 2 comma-separated options for a choice question.');
+        showToast(t('setup.toast.minOptions'));
         return;
       }
       item = {
@@ -208,7 +217,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
   const handleCreateCustomForm = async () => {
     const title = newFormTitle.trim();
     if (!title) {
-      showToast('Please enter a name for the new form/questionnaire.');
+      showToast(t('setup.toast.enterFormName'));
       return;
     }
 
@@ -226,7 +235,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
     }
 
     if (questionsToSave.length === 0) {
-      showToast('Add at least one question to the new form before saving.');
+      showToast(t('setup.toast.addOneQuestion'));
       return;
     }
 
@@ -285,7 +294,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
 
   const handleUploadJsonForm = async () => {
     if (!uploadJsonDraft.trim()) {
-      setUploadErrors(['Paste or choose a JSON / HL7 FHIR Questionnaire file first.']);
+      setUploadErrors([t('setup.error.emptyJson')]);
       return;
     }
     const result = await uploadQuestionnaireFromJson(uploadJsonDraft);
@@ -367,15 +376,13 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
             {/* LEFT CARD: CLINIC QUESTIONNAIRES LIBRARY & EDITOR */}
             <View style={[styles.card, isTwoCol && styles.halfCard]}>
               <View>
-                <Text style={styles.cardTitle}>Clinic Forms & Questionnaires</Text>
-                <Text style={styles.cardSub}>
-                  Select any clinic form below to view its questions or add new items.
-                </Text>
+                <Text style={styles.cardTitle}>{t('setup.formsTitle')}</Text>
+                <Text style={styles.cardSub}>{t('setup.formsSub')}</Text>
               </View>
 
               {/* Form Selector Pills */}
               <View style={styles.pillsWrap}>
-                {questionnaires.map((form) => {
+                {localizedForms.map((form) => {
                   const active = form.id === inspectedForm.id;
                   return (
                     <TouchableOpacity
@@ -390,7 +397,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                         ]}
                       >
                         {form.title}
-                        {form.isDefault ? ' (Default)' : ''}
+                        {form.isDefault ? ` ${t('common.defaultTag')}` : ''}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -418,9 +425,12 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                           {isConditional ? '↳ ' : '• '}
                           {q.label}
                           {q.type === 'choice' && q.options
-                            ? ` (${q.options.length} choices)`
+                            ? ` ${t('setup.choicesCount', { count: q.options.length })}`
                             : q.type === 'scale'
-                            ? ` (${q.min ?? 0}–${q.max ?? 10} scale)`
+                            ? ` ${t('setup.scaleRange', {
+                                min: q.min ?? 0,
+                                max: q.max ?? 10,
+                              })}`
                             : ''}
                         </Text>
                       );
@@ -431,7 +441,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
 
               <View style={styles.formSection}>
                 <Text style={styles.formHeading}>
-                  Add a Question to "{inspectedForm.title}"
+                  {t('setup.addQuestionHeading', { title: inspectedForm.title })}
                 </Text>
 
                 <View style={styles.pillsWrap}>
@@ -459,7 +469,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                 <TextInput
                   value={newQuestionLabel}
                   onChangeText={setNewQuestionLabel}
-                  placeholder="e.g., Are you able to keep fluids down today?"
+                  placeholder={t('setup.addQuestionPlaceholder')}
                   placeholderTextColor={COLORS.textPlaceholder}
                   style={styles.input}
                 />
@@ -469,7 +479,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                   style={styles.btnPrimary}
                   activeOpacity={0.85}
                 >
-                  <Text style={styles.btnText}>+ Add Question</Text>
+                  <Text style={styles.btnText}>{t('setup.addQuestionBtn')}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -479,11 +489,8 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
               {/* ADD ANOTHER FORM / QUESTIONNAIRE */}
               <View style={styles.card}>
                 <View>
-                  <Text style={styles.cardTitle}>Add Another Form / Questionnaire</Text>
-                  <Text style={styles.cardSub}>
-                    Create a separate named questionnaire or upload an HL7 FHIR / JSON form
-                    (e.g., EPDS or a custom follow-up) for mothers to complete.
-                  </Text>
+                  <Text style={styles.cardTitle}>{t('setup.addFormTitle')}</Text>
+                  <Text style={styles.cardSub}>{t('setup.addFormSub')}</Text>
                 </View>
 
                 <View style={styles.segmentRow}>
@@ -500,7 +507,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                         createMode === 'builder' && styles.segmentBtnTextActive,
                       ]}
                     >
-                      Create Custom Form
+                      {t('setup.modeBuilder')}
                     </Text>
                   </TouchableOpacity>
                   <TouchableOpacity
@@ -516,7 +523,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                         createMode === 'upload' && styles.segmentBtnTextActive,
                       ]}
                     >
-                      Upload JSON / FHIR
+                      {t('setup.modeUpload')}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -526,34 +533,34 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                     <TextInput
                       value={newFormTitle}
                       onChangeText={setNewFormTitle}
-                      placeholder="Form name (e.g., 2-Week C-Section Wound Check)"
+                      placeholder={t('setup.formNamePlaceholder')}
                       placeholderTextColor={COLORS.textPlaceholder}
                       style={styles.input}
                     />
                     <TextInput
                       value={newFormDescription}
                       onChangeText={setNewFormDescription}
-                      placeholder="Short description for mothers (optional)"
+                      placeholder={t('setup.formDescPlaceholder')}
                       placeholderTextColor={COLORS.textPlaceholder}
                       style={styles.input}
                     />
 
                     <View style={styles.draftSubBox}>
-                      <Text style={styles.formHeading}>Add Questions to New Form</Text>
+                      <Text style={styles.formHeading}>{t('setup.addDraftHeading')}</Text>
 
                       <View style={styles.pillsWrap}>
                         {(
                           [
-                            { id: 'boolean', label: 'Yes / No' },
-                            { id: 'scale', label: '0–10 Scale' },
-                            { id: 'choice', label: 'Multiple Choice' },
+                            { id: 'boolean', label: t('setup.typeYesNo') },
+                            { id: 'scale', label: t('setup.typeScale') },
+                            { id: 'choice', label: t('setup.typeChoice') },
                           ] as Array<{ id: QuestionType; label: string }>
-                        ).map((t) => {
-                          const active = draftQuestionType === t.id;
+                        ).map((qt) => {
+                          const active = draftQuestionType === qt.id;
                           return (
                             <TouchableOpacity
-                              key={t.id}
-                              onPress={() => setDraftQuestionType(t.id)}
+                              key={qt.id}
+                              onPress={() => setDraftQuestionType(qt.id)}
                               style={[styles.choicePill, active && styles.choicePillActive]}
                             >
                               <Text
@@ -562,7 +569,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                                   active && styles.choicePillTextActive,
                                 ]}
                               >
-                                {t.label}
+                                {qt.label}
                               </Text>
                             </TouchableOpacity>
                           );
@@ -572,7 +579,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                       <TextInput
                         value={draftQuestionLabel}
                         onChangeText={setDraftQuestionLabel}
-                        placeholder="Question prompt (e.g., Have you felt overwhelmed today?)"
+                        placeholder={t('setup.draftPromptPlaceholder')}
                         placeholderTextColor={COLORS.textPlaceholder}
                         style={styles.input}
                       />
@@ -581,7 +588,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                         <TextInput
                           value={draftChoiceOptions}
                           onChangeText={setDraftChoiceOptions}
-                          placeholder="Comma-separated options (e.g., Never, Sometimes, Often)"
+                          placeholder={t('setup.draftOptionsPlaceholder')}
                           placeholderTextColor={COLORS.textPlaceholder}
                           style={styles.input}
                         />
@@ -603,7 +610,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                             )}
                           </View>
                           <Text style={styles.checkLabel}>
-                            Flag "Yes" with calm immediate-care guidance (911 / Health811)
+                            {t('setup.draftUrgentLabel')}
                           </Text>
                         </TouchableOpacity>
                       )}
@@ -613,14 +620,14 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                         style={styles.btnOutline}
                         activeOpacity={0.8}
                       >
-                        <Text style={styles.btnOutlineText}>+ Add Question to Draft</Text>
+                        <Text style={styles.btnOutlineText}>{t('setup.addDraftBtn')}</Text>
                       </TouchableOpacity>
                     </View>
 
                     {draftQuestions.length > 0 && (
                       <View style={styles.sectionBox}>
                         <Text style={styles.sectionTitle}>
-                          Draft Questions ({draftQuestions.length})
+                          {t('setup.draftListTitle', { count: draftQuestions.length })}
                         </Text>
                         {draftQuestions.map((dq, idx) => (
                           <View key={dq.id} style={styles.draftRow}>
@@ -634,7 +641,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                                 )
                               }
                             >
-                              <Text style={styles.removeText}>Remove</Text>
+                              <Text style={styles.removeText}>{t('common.remove')}</Text>
                             </TouchableOpacity>
                           </View>
                         ))}
@@ -646,7 +653,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                       style={styles.btnPrimary}
                       activeOpacity={0.85}
                     >
-                      <Text style={styles.btnText}>+ Save New Questionnaire</Text>
+                      <Text style={styles.btnText}>{t('setup.saveFormBtn')}</Text>
                     </TouchableOpacity>
                   </View>
                 ) : (
@@ -657,7 +664,9 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                           onPress={handlePickJsonFileWeb}
                           style={styles.btnOutline}
                         >
-                          <Text style={styles.btnOutlineText}>Choose .json File</Text>
+                          <Text style={styles.btnOutlineText}>
+                            {t('setup.chooseJsonFile')}
+                          </Text>
                         </TouchableOpacity>
                       )}
                       <TouchableOpacity
@@ -667,7 +676,9 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                         }}
                         style={styles.btnOutline}
                       >
-                        <Text style={styles.btnOutlineText}>Load Sample Form JSON</Text>
+                        <Text style={styles.btnOutlineText}>
+                          {t('setup.loadSampleJson')}
+                        </Text>
                       </TouchableOpacity>
                     </View>
 
@@ -679,7 +690,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                       }}
                       multiline
                       numberOfLines={6}
-                      placeholder="Paste HL7 FHIR R4 Questionnaire JSON or PCMaternal form JSON..."
+                      placeholder={t('setup.jsonPlaceholder')}
                       placeholderTextColor={COLORS.textPlaceholder}
                       style={styles.jsonInput}
                       textAlignVertical="top"
@@ -700,7 +711,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                       style={styles.btnPrimary}
                       activeOpacity={0.85}
                     >
-                      <Text style={styles.btnText}>Upload & Save Questionnaire</Text>
+                      <Text style={styles.btnText}>{t('setup.uploadFormBtn')}</Text>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -709,17 +720,14 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
               {/* ASSIGN QUESTIONNAIRE TO PATIENTS */}
               <View style={styles.card}>
                 <View>
-                  <Text style={styles.cardTitle}>Assign Questionnaire to Patients</Text>
-                  <Text style={styles.cardSub}>
-                    Send any clinic form (e.g., EPDS, Sepsis Check, or a custom form) to a
-                    specific mother or all clinic mothers.
-                  </Text>
+                  <Text style={styles.cardTitle}>{t('setup.assignTitle')}</Text>
+                  <Text style={styles.cardSub}>{t('setup.assignSub')}</Text>
                 </View>
 
                 <View style={styles.fieldGroup}>
-                  <Text style={styles.formHeading}>1. Choose Questionnaire</Text>
+                  <Text style={styles.formHeading}>{t('setup.assignStep1')}</Text>
                   <View style={styles.pillsWrap}>
-                    {questionnaires.map((form) => {
+                    {localizedForms.map((form) => {
                       const active = form.id === assignFormId;
                       return (
                         <TouchableOpacity
@@ -742,7 +750,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                 </View>
 
                 <View style={styles.fieldGroup}>
-                  <Text style={styles.formHeading}>2. Choose Patient(s)</Text>
+                  <Text style={styles.formHeading}>{t('setup.assignStep2')}</Text>
                   <View style={styles.pillsWrap}>
                     <TouchableOpacity
                       onPress={() => setAssignTargetPatientId('all')}
@@ -757,7 +765,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                           assignTargetPatientId === 'all' && styles.choicePillTextActive,
                         ]}
                       >
-                        All Mothers (Clinic-Wide)
+                        {t('setup.allMothersOption')}
                       </Text>
                     </TouchableOpacity>
 
@@ -775,7 +783,8 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                               active && styles.choicePillTextActive,
                             ]}
                           >
-                            {pat.fullName} (D{pat.postpartumDay})
+                            {pat.fullName} ({language === 'fr' ? 'J' : 'D'}
+                            {pat.postpartumDay})
                           </Text>
                         </TouchableOpacity>
                       );
@@ -786,7 +795,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                 <TextInput
                   value={assignNote}
                   onChangeText={setAssignNote}
-                  placeholder="Optional note for the mother (e.g., Please fill out before your call)"
+                  placeholder={t('setup.assignNotePlaceholder')}
                   placeholderTextColor={COLORS.textPlaceholder}
                   style={styles.input}
                 />
@@ -796,18 +805,18 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                   style={styles.btnSecondary}
                   activeOpacity={0.85}
                 >
-                  <Text style={styles.btnText}>Assign Questionnaire</Text>
+                  <Text style={styles.btnText}>{t('setup.assignBtn')}</Text>
                 </TouchableOpacity>
 
                 {/* Active Form Assignments List */}
                 {formAssignments.length > 0 && (
                   <View style={styles.formSection}>
                     <Text style={styles.formHeading}>
-                      Assigned Forms ({formAssignments.length})
+                      {t('setup.assignedListTitle', { count: formAssignments.length })}
                     </Text>
                     <View style={styles.listScroll}>
                       {formAssignments.map((assign) => {
-                        const formObj = questionnaires.find(
+                        const formObj = localizedForms.find(
                           (q) => q.id === assign.questionnaireId
                         );
                         const patObj = assign.patientId
@@ -835,15 +844,18 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                                       : styles.statusPendingText,
                                   ]}
                                 >
-                                  {isCompleted ? 'Completed' : 'Pending'}
+                                  {isCompleted ? t('common.completed') : t('common.pending')}
                                 </Text>
                               </View>
                             </View>
                             <Text style={styles.resSummary}>
-                              Assigned to:{' '}
-                              {patObj
-                                ? `${patObj.fullName} (Day ${patObj.postpartumDay})`
-                                : 'All Clinic Mothers'}
+                              {t('setup.assignedTo', {
+                                target: patObj
+                                  ? `${patObj.fullName} (${t('common.day', {
+                                      day: patObj.postpartumDay,
+                                    })})`
+                                  : t('setup.allClinicMothers'),
+                              })}
                             </Text>
                             {Boolean(assign.note) && (
                               <Text style={styles.assignmentNote}>"{assign.note}"</Text>
@@ -861,17 +873,17 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
           {/* ROW 2: RESOURCE LIBRARY BUILDER */}
           <View style={styles.card}>
             <View>
-              <Text style={styles.cardTitle}>Clinic Resource Library</Text>
-              <Text style={styles.cardSub}>
-                Save helpful links once so any nurse can attach them in one click.
-              </Text>
+              <Text style={styles.cardTitle}>{t('setup.resourcesTitle')}</Text>
+              <Text style={styles.cardSub}>{t('setup.resourcesSub')}</Text>
             </View>
 
             <View style={[styles.gridContainer, isTwoCol && styles.gridTwoCol]}>
               <View style={[styles.listScroll, isTwoCol && styles.halfCard]}>
                 {resources.map((res) => (
                   <View key={res.id} style={styles.sectionBox}>
-                    <Text style={styles.resCat}>{res.category}</Text>
+                    <Text style={styles.resCat}>
+                      {localizeResourceCategory(res.category, language)}
+                    </Text>
                     <Text style={styles.resTitle}>{res.title}</Text>
                     {Boolean(res.summary) && (
                       <Text style={styles.resSummary}>{res.summary}</Text>
@@ -881,7 +893,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
               </View>
 
               <View style={[styles.formSectionNoBorder, isTwoCol && styles.halfCard]}>
-                <Text style={styles.formHeading}>Add New Resource Link</Text>
+                <Text style={styles.formHeading}>{t('setup.addResourceHeading')}</Text>
 
                 <View style={styles.pillsWrap}>
                   {RESOURCE_CATEGORIES.map((cat) => {
@@ -898,7 +910,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                             active && styles.choicePillTextActive,
                           ]}
                         >
-                          {cat}
+                          {localizeResourceCategory(cat, language)}
                         </Text>
                       </TouchableOpacity>
                     );
@@ -908,14 +920,14 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                 <TextInput
                   value={resTitle}
                   onChangeText={setResTitle}
-                  placeholder="Title (e.g., Ontario Postpartum C-Section Guide)"
+                  placeholder={t('setup.resTitlePlaceholder')}
                   placeholderTextColor={COLORS.textPlaceholder}
                   style={styles.input}
                 />
                 <TextInput
                   value={resSummary}
                   onChangeText={setResSummary}
-                  placeholder="Brief summary for mothers (optional)"
+                  placeholder={t('setup.resSummaryPlaceholder')}
                   placeholderTextColor={COLORS.textPlaceholder}
                   style={styles.input}
                 />
@@ -933,7 +945,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                   style={styles.btnSecondary}
                   activeOpacity={0.85}
                 >
-                  <Text style={styles.btnText}>+ Save Resource</Text>
+                  <Text style={styles.btnText}>{t('setup.saveResourceBtn')}</Text>
                 </TouchableOpacity>
               </View>
             </View>

@@ -12,6 +12,11 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { ClinicianChrome } from '../../components/ClinicianChrome';
 import { DemoSwitcherBar, PortalFooter } from '../../components/PortalChrome';
 import { useAppState } from '../../context/AppStateContext';
+import {
+  localizeDeliveryType,
+  localizeQuestionnaire,
+} from '../../i18n/translations';
+import { formatAnswerForDisplay } from '../../services/questionnaireParser';
 import type { RootStackParamList } from '../../navigation/types';
 import { COLORS, RADII, SHADOWS } from '../../theme/tokens';
 
@@ -24,12 +29,14 @@ export const PatientChartScreen: React.FC<Props> = ({ navigation, route }) => {
   const {
     patients,
     responses,
-    questionnaire,
+    getQuestionnaireById,
     exportFhirJsonForSubmission,
     sendCheckInInvite,
     signOut,
     setAuthPortal,
     showToast,
+    language,
+    t,
   } = useAppState();
 
   const [selectedPatientId, setSelectedPatientId] = useState(
@@ -89,7 +96,7 @@ export const PatientChartScreen: React.FC<Props> = ({ navigation, route }) => {
           {/* ROSTER COLUMN */}
           <View style={[styles.rosterCol, isTwoCol && styles.rosterColWide]}>
             <Text style={styles.rosterHeader}>
-              CLINIC MOTHERS ({patients.length})
+              {t('chart.rosterTitle', { count: patients.length })}
             </Text>
             {patients.map((p) => {
               const active = p.id === chartPatient.id;
@@ -110,14 +117,17 @@ export const PatientChartScreen: React.FC<Props> = ({ navigation, route }) => {
                     </Text>
                     {pending > 0 && (
                       <View style={styles.rosterBadge}>
-                        <Text style={styles.rosterBadgeText}>{pending} new</Text>
+                        <Text style={styles.rosterBadgeText}>
+                          {t('chart.newBadge', { count: pending })}
+                        </Text>
                       </View>
                     )}
                   </View>
                   <Text
                     style={[styles.rosterMeta, active && styles.rosterMetaActive]}
                   >
-                    Day {p.postpartumDay} • {p.deliveryType}
+                    {t('common.day', { day: p.postpartumDay })} •{' '}
+                    {localizeDeliveryType(p.deliveryType, language)}
                   </Text>
                 </TouchableOpacity>
               );
@@ -130,9 +140,13 @@ export const PatientChartScreen: React.FC<Props> = ({ navigation, route }) => {
               <View style={styles.flexOne}>
                 <Text style={styles.patientName}>{chartPatient.fullName}</Text>
                 <Text style={styles.patientDetails}>
-                  DOB: {chartPatient.dob} • Delivery: {chartPatient.deliveryDate} (
-                  {chartPatient.deliveryType} • Day {chartPatient.postpartumDay}) •
-                  Phone: {chartPatient.phone}
+                  {t('chart.patientDetails', {
+                    dob: chartPatient.dob,
+                    deliveryDate: chartPatient.deliveryDate,
+                    deliveryType: localizeDeliveryType(chartPatient.deliveryType, language),
+                    day: chartPatient.postpartumDay,
+                    phone: chartPatient.phone,
+                  })}
                 </Text>
               </View>
               <View style={styles.bannerActions}>
@@ -151,8 +165,8 @@ export const PatientChartScreen: React.FC<Props> = ({ navigation, route }) => {
                     ]}
                   >
                     {chartPatient.pingActive
-                      ? '✓ Check-In Invited'
-                      : 'Invite Scheduled Check-In'}
+                      ? t('queue.checkInInvited')
+                      : t('chart.inviteScheduled')}
                   </Text>
                 </TouchableOpacity>
 
@@ -162,21 +176,25 @@ export const PatientChartScreen: React.FC<Props> = ({ navigation, route }) => {
                       setFhirModalJson(exportFhirJsonForSubmission(chartResponses[0]));
                     }
                     showToast(
-                      `Exported 6-week HL7 FHIR R4 summary for ${chartPatient.fullName}.`
+                      t('chart.exportToast', { name: chartPatient.fullName })
                     );
                   }}
                   style={styles.exportBtn}
                 >
-                  <Text style={styles.exportBtnText}>Export 6-Week FHIR Summary</Text>
+                  <Text style={styles.exportBtnText}>{t('chart.exportFhir')}</Text>
                 </TouchableOpacity>
               </View>
             </View>
 
             <Text style={styles.submissionsHeading}>
-              FULL QUESTIONNAIRE SUBMISSIONS ({chartResponses.length})
+              {t('chart.submissionsHeading', { count: chartResponses.length })}
             </Text>
 
             {chartResponses.map((r) => {
+              const respForm = localizeQuestionnaire(
+                getQuestionnaireById(r.questionnaireId),
+                language
+              );
               const statusStyle =
                 r.status === 'awaiting-review'
                   ? styles.statusAmber
@@ -185,10 +203,10 @@ export const PatientChartScreen: React.FC<Props> = ({ navigation, route }) => {
                   : styles.statusEmerald;
               const statusText =
                 r.status === 'awaiting-review'
-                  ? 'Needs Review'
+                  ? t('common.needsReview')
                   : r.status === 'call-requested'
-                  ? 'Call Requested'
-                  : 'Reviewed';
+                  ? t('common.callRequested')
+                  : t('common.reviewed');
 
               return (
                 <View key={r.id} style={styles.responseCard}>
@@ -196,7 +214,9 @@ export const PatientChartScreen: React.FC<Props> = ({ navigation, route }) => {
                     <View>
                       <Text style={styles.responseLabel}>{r.checkpointLabel}</Text>
                       <Text style={styles.responseTime}>
-                        {new Date(r.authored).toLocaleString()}
+                        {new Date(r.authored).toLocaleString(
+                          language === 'fr' ? 'fr-CA' : 'en-CA'
+                        )}
                       </Text>
                     </View>
                     <View style={[styles.statusBadge, statusStyle]}>
@@ -204,27 +224,35 @@ export const PatientChartScreen: React.FC<Props> = ({ navigation, route }) => {
                     </View>
                   </View>
 
-                  <Text style={styles.tableCaption}>
-                    COMPLETE QUESTIONNAIRE RESPONSES (FULL VERSION)
-                  </Text>
+                  <Text style={styles.tableCaption}>{t('chart.tableCaption')}</Text>
 
                   <View style={styles.fullTable}>
-                    {questionnaire.sections.map((sec) => (
+                    {respForm.sections.map((sec) => (
                       <View key={sec.id}>
                         <View style={styles.tableSecHeader}>
                           <Text style={styles.tableSecTitle}>{sec.title}</Text>
                         </View>
                         {sec.questions.map((q) => {
                           const val = r.answers[q.id];
+                          if (val === undefined && q.enableWhen && q.enableWhen.length > 0) {
+                            return null;
+                          }
                           const isScale = q.type === 'scale';
+                          const isBool = q.type === 'boolean';
                           const isTrue = Boolean(val);
+                          const displayText = isBool
+                            ? isTrue
+                              ? t('common.yes')
+                              : t('common.no')
+                            : formatAnswerForDisplay(q, val);
+
                           return (
                             <View key={q.id} style={styles.tableRow}>
                               <Text style={styles.tableQuestion}>{q.label}</Text>
                               <View
                                 style={[
                                   styles.answerChip,
-                                  isScale
+                                  isScale || q.type === 'choice' || q.type === 'multi_select'
                                     ? styles.chipScale
                                     : isTrue
                                     ? q.urgent
@@ -236,14 +264,12 @@ export const PatientChartScreen: React.FC<Props> = ({ navigation, route }) => {
                                 <Text
                                   style={[
                                     styles.answerChipText,
-                                    isTrue && q.urgent ? { color: COLORS.urgentSoftText } : null,
+                                    isBool && isTrue && q.urgent
+                                      ? { color: COLORS.urgentSoftText }
+                                      : null,
                                   ]}
                                 >
-                                  {isScale
-                                    ? `${String(val ?? q.min ?? 0)} / ${q.max ?? 10}`
-                                    : isTrue
-                                    ? 'Yes'
-                                    : 'No'}
+                                  {displayText}
                                 </Text>
                               </View>
                             </View>
@@ -254,7 +280,7 @@ export const PatientChartScreen: React.FC<Props> = ({ navigation, route }) => {
 
                     <View style={styles.tableRow}>
                       <Text style={styles.tableQuestion}>
-                        Did the patient request a checkup call?
+                        {t('chart.callQuestion')}
                       </Text>
                       <View
                         style={[
@@ -263,14 +289,14 @@ export const PatientChartScreen: React.FC<Props> = ({ navigation, route }) => {
                         ]}
                       >
                         <Text style={styles.answerChipText}>
-                          {r.patientCallRequested ? 'Yes' : 'No'}
+                          {r.patientCallRequested ? t('common.yes') : t('common.no')}
                         </Text>
                       </View>
                     </View>
                   </View>
 
                   <View style={styles.verbatimBox}>
-                    <Text style={styles.verbatimLabel}>PATIENT'S WRITTEN NOTES:</Text>
+                    <Text style={styles.verbatimLabel}>{t('chart.writtenNotes')}</Text>
                     <Text style={styles.verbatimBody}>"{r.verbatimComment}"</Text>
                   </View>
 
@@ -279,10 +305,13 @@ export const PatientChartScreen: React.FC<Props> = ({ navigation, route }) => {
                       <View style={styles.actionHeader}>
                         <Text style={styles.actionAuthor}>{a.author}</Text>
                         <Text style={styles.actionTime}>
-                          {new Date(a.timestamp).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                          {new Date(a.timestamp).toLocaleTimeString(
+                            language === 'fr' ? 'fr-CA' : 'en-CA',
+                            {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            }
+                          )}
                         </Text>
                       </View>
                       <Text style={styles.actionMsg}>{a.nurseMessage}</Text>
@@ -305,7 +334,7 @@ export const PatientChartScreen: React.FC<Props> = ({ navigation, route }) => {
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>HL7 FHIR R4 QuestionnaireResponse Export</Text>
+            <Text style={styles.modalTitle}>{t('chart.fhirModalTitle')}</Text>
             <ScrollView style={styles.modalCodeScroll}>
               <Text style={styles.modalCode}>{fhirModalJson}</Text>
             </ScrollView>
@@ -313,7 +342,7 @@ export const PatientChartScreen: React.FC<Props> = ({ navigation, route }) => {
               onPress={() => setFhirModalJson(null)}
               style={styles.modalCloseBtn}
             >
-              <Text style={styles.modalCloseText}>Close</Text>
+              <Text style={styles.modalCloseText}>{t('common.close')}</Text>
             </TouchableOpacity>
           </View>
         </View>
