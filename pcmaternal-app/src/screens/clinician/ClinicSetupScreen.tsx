@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -33,47 +32,6 @@ const RESOURCE_CATEGORIES = [
   'General Postpartum Support',
 ];
 
-const SAMPLE_UPLOAD_JSON = JSON.stringify(
-  {
-    title: 'Postpartum Blood Pressure & Swelling Check',
-    description: 'Short follow-up form for mothers monitoring blood pressure at home.',
-    category: 'screening',
-    sections: [
-      {
-        id: 'bp_home',
-        tagLabel: 'Home BP',
-        title: 'Home Blood Pressure & Symptoms',
-        questions: [
-          {
-            id: 'hasBpCuff',
-            label: 'Did you check your blood pressure at home today?',
-            type: 'boolean',
-          },
-          {
-            id: 'bpElevated',
-            label: 'Was your reading 140/90 or higher?',
-            type: 'boolean',
-            urgent: true,
-            enableWhen: [{ questionId: 'hasBpCuff', operator: '=', answerBoolean: true }],
-          },
-          {
-            id: 'swellingLevel',
-            label: 'Have you noticed swelling in your hands, face, or legs?',
-            type: 'choice',
-            options: [
-              { value: 'none', label: 'No swelling' },
-              { value: 'mild_feet', label: 'Mild swelling in ankles/feet' },
-              { value: 'sudden_face_hands', label: 'Sudden swelling in face or hands', urgent: true },
-            ],
-          },
-        ],
-      },
-    ],
-  },
-  null,
-  2
-);
-
 function slugifyTitle(title: string): string {
   const cleaned = title
     .toLowerCase()
@@ -94,7 +52,6 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
     resources,
     addQuestionnaireQuestion,
     addQuestionnaireTemplate,
-    uploadQuestionnaireFromJson,
     assignQuestionnaireToPatient,
     addClinicResource,
     signOut,
@@ -124,8 +81,7 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
     }
   }, [inspectedForm, newQuestionSection]);
 
-  // Add new form / questionnaire state (Build vs Upload JSON/FHIR)
-  const [createMode, setCreateMode] = useState<'builder' | 'upload'>('builder');
+  // Add new form / questionnaire state
   const [newFormTitle, setNewFormTitle] = useState('');
   const [newFormDescription, setNewFormDescription] = useState('');
   const [draftQuestionLabel, setDraftQuestionLabel] = useState('');
@@ -133,9 +89,6 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
   const [draftChoiceOptions, setDraftChoiceOptions] = useState('');
   const [draftQuestionUrgent, setDraftQuestionUrgent] = useState(false);
   const [draftQuestions, setDraftQuestions] = useState<QuestionItem[]>([]);
-
-  const [uploadJsonDraft, setUploadJsonDraft] = useState('');
-  const [uploadErrors, setUploadErrors] = useState<string[]>([]);
 
   // Assign questionnaire to patients state
   const [assignFormId, setAssignFormId] = useState<string>(
@@ -270,42 +223,6 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
     setDraftChoiceOptions('');
     setDraftQuestionUrgent(false);
     setDraftQuestions([]);
-  };
-
-  const handlePickJsonFileWeb = () => {
-    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.json,application/json';
-    input.onchange = () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          setUploadJsonDraft(reader.result);
-          setUploadErrors([]);
-        }
-      };
-      reader.readAsText(file);
-    };
-    input.click();
-  };
-
-  const handleUploadJsonForm = async () => {
-    if (!uploadJsonDraft.trim()) {
-      setUploadErrors([t('setup.error.emptyJson')]);
-      return;
-    }
-    const result = await uploadQuestionnaireFromJson(uploadJsonDraft);
-    if (!result.ok) {
-      setUploadErrors(result.errors);
-      return;
-    }
-    setUploadErrors([]);
-    setUploadJsonDraft('');
-    setSelectedFormId(result.template.id);
-    setAssignFormId(result.template.id);
   };
 
   const handleAssignForm = async () => {
@@ -493,228 +410,133 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                   <Text style={styles.cardSub}>{t('setup.addFormSub')}</Text>
                 </View>
 
-                <View style={styles.segmentRow}>
-                  <TouchableOpacity
-                    onPress={() => setCreateMode('builder')}
-                    style={[
-                      styles.segmentBtn,
-                      createMode === 'builder' && styles.segmentBtnActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.segmentBtnText,
-                        createMode === 'builder' && styles.segmentBtnTextActive,
-                      ]}
-                    >
-                      {t('setup.modeBuilder')}
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => setCreateMode('upload')}
-                    style={[
-                      styles.segmentBtn,
-                      createMode === 'upload' && styles.segmentBtnActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.segmentBtnText,
-                        createMode === 'upload' && styles.segmentBtnTextActive,
-                      ]}
-                    >
-                      {t('setup.modeUpload')}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
+                <View style={styles.builderBody}>
+                  <TextInput
+                    value={newFormTitle}
+                    onChangeText={setNewFormTitle}
+                    placeholder={t('setup.formNamePlaceholder')}
+                    placeholderTextColor={COLORS.textPlaceholder}
+                    style={styles.input}
+                  />
+                  <TextInput
+                    value={newFormDescription}
+                    onChangeText={setNewFormDescription}
+                    placeholder={t('setup.formDescPlaceholder')}
+                    placeholderTextColor={COLORS.textPlaceholder}
+                    style={styles.input}
+                  />
 
-                {createMode === 'builder' ? (
-                  <View style={styles.builderBody}>
-                    <TextInput
-                      value={newFormTitle}
-                      onChangeText={setNewFormTitle}
-                      placeholder={t('setup.formNamePlaceholder')}
-                      placeholderTextColor={COLORS.textPlaceholder}
-                      style={styles.input}
-                    />
-                    <TextInput
-                      value={newFormDescription}
-                      onChangeText={setNewFormDescription}
-                      placeholder={t('setup.formDescPlaceholder')}
-                      placeholderTextColor={COLORS.textPlaceholder}
-                      style={styles.input}
-                    />
+                  <View style={styles.draftSubBox}>
+                    <Text style={styles.formHeading}>{t('setup.addDraftHeading')}</Text>
 
-                    <View style={styles.draftSubBox}>
-                      <Text style={styles.formHeading}>{t('setup.addDraftHeading')}</Text>
-
-                      <View style={styles.pillsWrap}>
-                        {(
-                          [
-                            { id: 'boolean', label: t('setup.typeYesNo') },
-                            { id: 'scale', label: t('setup.typeScale') },
-                            { id: 'choice', label: t('setup.typeChoice') },
-                          ] as Array<{ id: QuestionType; label: string }>
-                        ).map((qt) => {
-                          const active = draftQuestionType === qt.id;
-                          return (
-                            <TouchableOpacity
-                              key={qt.id}
-                              onPress={() => setDraftQuestionType(qt.id)}
-                              style={[styles.choicePill, active && styles.choicePillActive]}
+                    <View style={styles.pillsWrap}>
+                      {(
+                        [
+                          { id: 'boolean', label: t('setup.typeYesNo') },
+                          { id: 'scale', label: t('setup.typeScale') },
+                          { id: 'choice', label: t('setup.typeChoice') },
+                        ] as Array<{ id: QuestionType; label: string }>
+                      ).map((qt) => {
+                        const active = draftQuestionType === qt.id;
+                        return (
+                          <TouchableOpacity
+                            key={qt.id}
+                            onPress={() => setDraftQuestionType(qt.id)}
+                            style={[styles.choicePill, active && styles.choicePillActive]}
+                          >
+                            <Text
+                              style={[
+                                styles.choicePillText,
+                                active && styles.choicePillTextActive,
+                              ]}
                             >
-                              <Text
-                                style={[
-                                  styles.choicePillText,
-                                  active && styles.choicePillTextActive,
-                                ]}
-                              >
-                                {qt.label}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
+                              {qt.label}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
 
+                    <TextInput
+                      value={draftQuestionLabel}
+                      onChangeText={setDraftQuestionLabel}
+                      placeholder={t('setup.draftPromptPlaceholder')}
+                      placeholderTextColor={COLORS.textPlaceholder}
+                      style={styles.input}
+                    />
+
+                    {draftQuestionType === 'choice' && (
                       <TextInput
-                        value={draftQuestionLabel}
-                        onChangeText={setDraftQuestionLabel}
-                        placeholder={t('setup.draftPromptPlaceholder')}
+                        value={draftChoiceOptions}
+                        onChangeText={setDraftChoiceOptions}
+                        placeholder={t('setup.draftOptionsPlaceholder')}
                         placeholderTextColor={COLORS.textPlaceholder}
                         style={styles.input}
                       />
+                    )}
 
-                      {draftQuestionType === 'choice' && (
-                        <TextInput
-                          value={draftChoiceOptions}
-                          onChangeText={setDraftChoiceOptions}
-                          placeholder={t('setup.draftOptionsPlaceholder')}
-                          placeholderTextColor={COLORS.textPlaceholder}
-                          style={styles.input}
-                        />
-                      )}
-
-                      {draftQuestionType === 'boolean' && (
-                        <TouchableOpacity
-                          onPress={() => setDraftQuestionUrgent((prev) => !prev)}
-                          style={styles.checkRow}
+                    {draftQuestionType === 'boolean' && (
+                      <TouchableOpacity
+                        onPress={() => setDraftQuestionUrgent((prev) => !prev)}
+                        style={styles.checkRow}
+                      >
+                        <View
+                          style={[
+                            styles.checkbox,
+                            draftQuestionUrgent && styles.checkboxChecked,
+                          ]}
                         >
-                          <View
-                            style={[
-                              styles.checkbox,
-                              draftQuestionUrgent && styles.checkboxChecked,
-                            ]}
+                          {draftQuestionUrgent && (
+                            <Text style={styles.checkboxMark}>✓</Text>
+                          )}
+                        </View>
+                        <Text style={styles.checkLabel}>
+                          {t('setup.draftUrgentLabel')}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
+                    <TouchableOpacity
+                      onPress={handleStageDraftQuestion}
+                      style={styles.btnOutline}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.btnOutlineText}>{t('setup.addDraftBtn')}</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {draftQuestions.length > 0 && (
+                    <View style={styles.sectionBox}>
+                      <Text style={styles.sectionTitle}>
+                        {t('setup.draftListTitle', { count: draftQuestions.length })}
+                      </Text>
+                      {draftQuestions.map((dq, idx) => (
+                        <View key={dq.id} style={styles.draftRow}>
+                          <Text style={styles.draftRowText}>
+                            {idx + 1}. {dq.label} ({dq.type})
+                          </Text>
+                          <TouchableOpacity
+                            onPress={() =>
+                              setDraftQuestions((prev) =>
+                                prev.filter((item) => item.id !== dq.id)
+                              )
+                            }
                           >
-                            {draftQuestionUrgent && (
-                              <Text style={styles.checkboxMark}>✓</Text>
-                            )}
-                          </View>
-                          <Text style={styles.checkLabel}>
-                            {t('setup.draftUrgentLabel')}
-                          </Text>
-                        </TouchableOpacity>
-                      )}
-
-                      <TouchableOpacity
-                        onPress={handleStageDraftQuestion}
-                        style={styles.btnOutline}
-                        activeOpacity={0.8}
-                      >
-                        <Text style={styles.btnOutlineText}>{t('setup.addDraftBtn')}</Text>
-                      </TouchableOpacity>
+                            <Text style={styles.removeText}>{t('common.remove')}</Text>
+                          </TouchableOpacity>
+                        </View>
+                      ))}
                     </View>
+                  )}
 
-                    {draftQuestions.length > 0 && (
-                      <View style={styles.sectionBox}>
-                        <Text style={styles.sectionTitle}>
-                          {t('setup.draftListTitle', { count: draftQuestions.length })}
-                        </Text>
-                        {draftQuestions.map((dq, idx) => (
-                          <View key={dq.id} style={styles.draftRow}>
-                            <Text style={styles.draftRowText}>
-                              {idx + 1}. {dq.label} ({dq.type})
-                            </Text>
-                            <TouchableOpacity
-                              onPress={() =>
-                                setDraftQuestions((prev) =>
-                                  prev.filter((item) => item.id !== dq.id)
-                                )
-                              }
-                            >
-                              <Text style={styles.removeText}>{t('common.remove')}</Text>
-                            </TouchableOpacity>
-                          </View>
-                        ))}
-                      </View>
-                    )}
-
-                    <TouchableOpacity
-                      onPress={handleCreateCustomForm}
-                      style={styles.btnPrimary}
-                      activeOpacity={0.85}
-                    >
-                      <Text style={styles.btnText}>{t('setup.saveFormBtn')}</Text>
-                    </TouchableOpacity>
-                  </View>
-                ) : (
-                  <View style={styles.builderBody}>
-                    <View style={styles.uploadActionRow}>
-                      {Platform.OS === 'web' && (
-                        <TouchableOpacity
-                          onPress={handlePickJsonFileWeb}
-                          style={styles.btnOutline}
-                        >
-                          <Text style={styles.btnOutlineText}>
-                            {t('setup.chooseJsonFile')}
-                          </Text>
-                        </TouchableOpacity>
-                      )}
-                      <TouchableOpacity
-                        onPress={() => {
-                          setUploadJsonDraft(SAMPLE_UPLOAD_JSON);
-                          setUploadErrors([]);
-                        }}
-                        style={styles.btnOutline}
-                      >
-                        <Text style={styles.btnOutlineText}>
-                          {t('setup.loadSampleJson')}
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-
-                    <TextInput
-                      value={uploadJsonDraft}
-                      onChangeText={(txt) => {
-                        setUploadJsonDraft(txt);
-                        if (uploadErrors.length > 0) setUploadErrors([]);
-                      }}
-                      multiline
-                      numberOfLines={6}
-                      placeholder={t('setup.jsonPlaceholder')}
-                      placeholderTextColor={COLORS.textPlaceholder}
-                      style={styles.jsonInput}
-                      textAlignVertical="top"
-                    />
-
-                    {uploadErrors.length > 0 && (
-                      <View style={styles.errorBox}>
-                        {uploadErrors.map((err, i) => (
-                          <Text key={i} style={styles.errorText}>
-                            • {err}
-                          </Text>
-                        ))}
-                      </View>
-                    )}
-
-                    <TouchableOpacity
-                      onPress={handleUploadJsonForm}
-                      style={styles.btnPrimary}
-                      activeOpacity={0.85}
-                    >
-                      <Text style={styles.btnText}>{t('setup.uploadFormBtn')}</Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
+                  <TouchableOpacity
+                    onPress={handleCreateCustomForm}
+                    style={styles.btnPrimary}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.btnText}>{t('setup.saveFormBtn')}</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
 
               {/* ASSIGN QUESTIONNAIRE TO PATIENTS */}
@@ -1025,22 +847,6 @@ const styles = StyleSheet.create({
   },
   choicePillText: { fontSize: 11, fontWeight: '500', color: COLORS.textMuted },
   choicePillTextActive: { color: '#ffffff', fontWeight: '600' },
-  segmentRow: { flexDirection: 'row', gap: 8 },
-  segmentBtn: {
-    flex: 1,
-    paddingVertical: 9,
-    borderRadius: RADII.input,
-    borderWidth: 1,
-    borderColor: COLORS.inputBorder,
-    backgroundColor: COLORS.chromeBg,
-    alignItems: 'center',
-  },
-  segmentBtnActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
-  },
-  segmentBtnText: { fontSize: 12, fontWeight: '600', color: COLORS.primary },
-  segmentBtnTextActive: { color: '#ffffff' },
   builderBody: { gap: 10 },
   draftSubBox: {
     backgroundColor: COLORS.chromeBg,
@@ -1072,7 +878,6 @@ const styles = StyleSheet.create({
   },
   draftRowText: { fontSize: 12, color: COLORS.primary, flex: 1 },
   removeText: { fontSize: 11, fontWeight: '600', color: COLORS.amberText },
-  uploadActionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   input: {
     height: 40,
     borderWidth: 1,
@@ -1083,26 +888,6 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
     backgroundColor: '#ffffff',
   },
-  jsonInput: {
-    minHeight: 120,
-    borderWidth: 1,
-    borderColor: COLORS.inputBorder,
-    borderRadius: RADII.input,
-    padding: 12,
-    fontSize: 11,
-    color: COLORS.primary,
-    backgroundColor: '#ffffff',
-    fontFamily: Platform.OS === 'web' ? 'monospace' : undefined,
-  },
-  errorBox: {
-    backgroundColor: COLORS.amberBg,
-    borderWidth: 1,
-    borderColor: COLORS.amberBorder,
-    borderRadius: RADII.panel,
-    padding: 10,
-    gap: 4,
-  },
-  errorText: { fontSize: 11, color: COLORS.amberText },
   assignmentRow: {
     backgroundColor: COLORS.chromeBg,
     borderWidth: 1,

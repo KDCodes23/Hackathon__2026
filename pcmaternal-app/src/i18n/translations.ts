@@ -244,7 +244,7 @@ const EN = {
   'setup.addQuestionBtn': '+ Add Question',
   'setup.addFormTitle': 'Add Another Form / Questionnaire',
   'setup.addFormSub':
-    'Create a separate named questionnaire or upload an HL7 FHIR / JSON form (e.g., EPDS or a custom follow-up) for mothers to complete.',
+    'Create a separate named questionnaire (e.g., a custom follow-up) for mothers to complete.',
   'setup.modeBuilder': 'Create Custom Form',
   'setup.modeUpload': 'Upload JSON / FHIR',
   'setup.formNamePlaceholder': 'Form name (e.g., 2-Week C-Section Wound Check)',
@@ -544,7 +544,7 @@ const FR: Record<TranslationKey, string> = {
   'setup.addQuestionBtn': '+ Ajouter la question',
   'setup.addFormTitle': 'Ajouter un autre formulaire / questionnaire',
   'setup.addFormSub':
-    'Créez un questionnaire distinct nommé ou téléversez un formulaire HL7 FHIR / JSON (ex. : EPDS ou suivi personnalisé) pour les mères.',
+    'Créez un questionnaire distinct nommé (ex. : un suivi personnalisé) pour les mères.',
   'setup.modeBuilder': 'Créer un formulaire',
   'setup.modeUpload': 'Téléverser JSON / FHIR',
   'setup.formNamePlaceholder': 'Nom du formulaire (ex. : Suivi plaie césarienne 2 sem.)',
