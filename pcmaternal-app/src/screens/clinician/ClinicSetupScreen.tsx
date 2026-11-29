@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,8 +13,10 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { ClinicianChrome } from '../../components/ClinicianChrome';
 import { DemoSwitcherBar, PortalFooter } from '../../components/PortalChrome';
 import { useAppState } from '../../context/AppStateContext';
+import { DEFAULT_CLINIC_ID } from '../../data/seedDefaults';
 import type { RootStackParamList } from '../../navigation/types';
 import { COLORS, RADII, SHADOWS } from '../../theme/tokens';
+import type { QuestionItem, QuestionnaireTemplate, QuestionType } from '../../types/models';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ClinicSetup'>;
 
@@ -26,34 +29,284 @@ const RESOURCE_CATEGORIES = [
   'General Postpartum Support',
 ];
 
+const SAMPLE_UPLOAD_JSON = JSON.stringify(
+  {
+    title: 'Postpartum Blood Pressure & Swelling Check',
+    description: 'Short follow-up form for mothers monitoring blood pressure at home.',
+    category: 'screening',
+    sections: [
+      {
+        id: 'bp_home',
+        tagLabel: 'Home BP',
+        title: 'Home Blood Pressure & Symptoms',
+        questions: [
+          {
+            id: 'hasBpCuff',
+            label: 'Did you check your blood pressure at home today?',
+            type: 'boolean',
+          },
+          {
+            id: 'bpElevated',
+            label: 'Was your reading 140/90 or higher?',
+            type: 'boolean',
+            urgent: true,
+            enableWhen: [{ questionId: 'hasBpCuff', operator: '=', answerBoolean: true }],
+          },
+          {
+            id: 'swellingLevel',
+            label: 'Have you noticed swelling in your hands, face, or legs?',
+            type: 'choice',
+            options: [
+              { value: 'none', label: 'No swelling' },
+              { value: 'mild_feet', label: 'Mild swelling in ankles/feet' },
+              { value: 'sudden_face_hands', label: 'Sudden swelling in face or hands', urgent: true },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  null,
+  2
+);
+
+function slugifyTitle(title: string): string {
+  const cleaned = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return cleaned || `clinic-form-${Date.now()}`;
+}
+
 export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
   const { width } = useWindowDimensions();
-  const isTwoCol = width >= 860;
+  const isTwoCol = width >= 900;
 
   const {
     patients,
     questionnaire,
+    questionnaires,
+    formAssignments,
     resources,
     addQuestionnaireQuestion,
+    addQuestionnaireTemplate,
+    uploadQuestionnaireFromJson,
+    assignQuestionnaireToPatient,
     addClinicResource,
     signOut,
     setAuthPortal,
+    showToast,
   } = useAppState();
 
+  // Active form being inspected / edited in left card
+  const [selectedFormId, setSelectedFormId] = useState<string>(questionnaire.id);
+  const inspectedForm =
+    questionnaires.find((q) => q.id === selectedFormId) ?? questionnaire;
+
   const [newQuestionSection, setNewQuestionSection] = useState(
-    questionnaire.sections[0]?.id ?? 'physical'
+    inspectedForm.sections[0]?.id ?? 'physical'
   );
   const [newQuestionLabel, setNewQuestionLabel] = useState('');
 
+  useEffect(() => {
+    const hasSec = inspectedForm.sections.some((s) => s.id === newQuestionSection);
+    if (!hasSec && inspectedForm.sections[0]) {
+      setNewQuestionSection(inspectedForm.sections[0].id);
+    }
+  }, [inspectedForm, newQuestionSection]);
+
+  // Add new form / questionnaire state (Build vs Upload JSON/FHIR)
+  const [createMode, setCreateMode] = useState<'builder' | 'upload'>('builder');
+  const [newFormTitle, setNewFormTitle] = useState('');
+  const [newFormDescription, setNewFormDescription] = useState('');
+  const [draftQuestionLabel, setDraftQuestionLabel] = useState('');
+  const [draftQuestionType, setDraftQuestionType] = useState<QuestionType>('boolean');
+  const [draftChoiceOptions, setDraftChoiceOptions] = useState('');
+  const [draftQuestionUrgent, setDraftQuestionUrgent] = useState(false);
+  const [draftQuestions, setDraftQuestions] = useState<QuestionItem[]>([]);
+
+  const [uploadJsonDraft, setUploadJsonDraft] = useState('');
+  const [uploadErrors, setUploadErrors] = useState<string[]>([]);
+
+  // Assign questionnaire to patients state
+  const [assignFormId, setAssignFormId] = useState<string>(
+    questionnaires.find((q) => !q.isDefault)?.id ?? questionnaire.id
+  );
+  const [assignTargetPatientId, setAssignTargetPatientId] = useState<string>(
+    patients[0]?.id ?? 'all'
+  );
+  const [assignNote, setAssignNote] = useState('');
+
+  // Resource library state
   const [resCategory, setResCategory] = useState(RESOURCE_CATEGORIES[0]);
   const [resTitle, setResTitle] = useState('');
   const [resSummary, setResSummary] = useState('');
   const [resUrl, setResUrl] = useState('https://www.canada.ca');
 
-  const handleAddQuestion = async () => {
+  const handleAddQuestionToSelectedForm = async () => {
     if (!newQuestionLabel.trim()) return;
-    await addQuestionnaireQuestion(newQuestionSection, newQuestionLabel);
+    await addQuestionnaireQuestion(
+      newQuestionSection,
+      newQuestionLabel,
+      false,
+      inspectedForm.id
+    );
     setNewQuestionLabel('');
+  };
+
+  const handleStageDraftQuestion = () => {
+    const label = draftQuestionLabel.trim();
+    if (!label) {
+      showToast('Enter a question prompt first.');
+      return;
+    }
+
+    const qId = `q_${Date.now()}_${draftQuestions.length + 1}`;
+    let item: QuestionItem;
+
+    if (draftQuestionType === 'scale') {
+      item = {
+        id: qId,
+        label,
+        type: 'scale',
+        min: 0,
+        max: 10,
+      };
+    } else if (draftQuestionType === 'choice') {
+      const parsedOpts = draftChoiceOptions
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (parsedOpts.length < 2) {
+        showToast('Enter at least 2 comma-separated options for a choice question.');
+        return;
+      }
+      item = {
+        id: qId,
+        label,
+        type: 'choice',
+        options: parsedOpts.map((optLabel, idx) => ({
+          value: `opt_${idx + 1}_${slugifyTitle(optLabel)}`,
+          label: optLabel,
+        })),
+      };
+    } else {
+      item = {
+        id: qId,
+        label,
+        type: 'boolean',
+        ...(draftQuestionUrgent ? { urgent: true, urgentCategory: 'physical' } : {}),
+      };
+    }
+
+    setDraftQuestions((prev) => [...prev, item]);
+    setDraftQuestionLabel('');
+    setDraftChoiceOptions('');
+    setDraftQuestionUrgent(false);
+  };
+
+  const handleCreateCustomForm = async () => {
+    const title = newFormTitle.trim();
+    if (!title) {
+      showToast('Please enter a name for the new form/questionnaire.');
+      return;
+    }
+
+    const questionsToSave = [...draftQuestions];
+    if (draftQuestionLabel.trim()) {
+      questionsToSave.push({
+        id: `q_${Date.now()}_last`,
+        label: draftQuestionLabel.trim(),
+        type: draftQuestionType === 'scale' ? 'scale' : 'boolean',
+        ...(draftQuestionType === 'scale' ? { min: 0, max: 10 } : {}),
+        ...(draftQuestionType === 'boolean' && draftQuestionUrgent
+          ? { urgent: true, urgentCategory: 'physical' }
+          : {}),
+      });
+    }
+
+    if (questionsToSave.length === 0) {
+      showToast('Add at least one question to the new form before saving.');
+      return;
+    }
+
+    const template: QuestionnaireTemplate = {
+      id: `form-${Date.now()}`,
+      clinicId: DEFAULT_CLINIC_ID,
+      slug: slugifyTitle(title),
+      title,
+      description: newFormDescription.trim() || undefined,
+      version: '1.0',
+      category: 'custom',
+      source: 'uploaded_json',
+      isDefault: false,
+      isActive: true,
+      scoringMode: 'none',
+      sections: [
+        {
+          id: `${slugifyTitle(title)}_section`,
+          tagLabel: title.slice(0, 24),
+          title,
+          questions: questionsToSave,
+        },
+      ],
+    };
+
+    const saved = await addQuestionnaireTemplate(template);
+    setSelectedFormId(saved.id);
+    setAssignFormId(saved.id);
+    setNewFormTitle('');
+    setNewFormDescription('');
+    setDraftQuestionLabel('');
+    setDraftChoiceOptions('');
+    setDraftQuestionUrgent(false);
+    setDraftQuestions([]);
+  };
+
+  const handlePickJsonFileWeb = () => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setUploadJsonDraft(reader.result);
+          setUploadErrors([]);
+        }
+      };
+      reader.readAsText(file);
+    };
+    input.click();
+  };
+
+  const handleUploadJsonForm = async () => {
+    if (!uploadJsonDraft.trim()) {
+      setUploadErrors(['Paste or choose a JSON / HL7 FHIR Questionnaire file first.']);
+      return;
+    }
+    const result = await uploadQuestionnaireFromJson(uploadJsonDraft);
+    if (!result.ok) {
+      setUploadErrors(result.errors);
+      return;
+    }
+    setUploadErrors([]);
+    setUploadJsonDraft('');
+    setSelectedFormId(result.template.id);
+    setAssignFormId(result.template.id);
+  };
+
+  const handleAssignForm = async () => {
+    if (!assignFormId) return;
+    await assignQuestionnaireToPatient({
+      questionnaireId: assignFormId,
+      patientId: assignTargetPatientId === 'all' ? null : assignTargetPatientId,
+      note: assignNote.trim(),
+    });
+    setAssignNote('');
   };
 
   const handleAddResource = async () => {
@@ -108,39 +361,26 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
       />
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        <View style={[styles.gridContainer, isTwoCol && styles.gridTwoCol]}>
-          {/* QUESTIONNAIRE BUILDER */}
-          <View style={[styles.card, isTwoCol && styles.halfCard]}>
-            <View>
-              <Text style={styles.cardTitle}>Clinic Check-In Questionnaire</Text>
-              <Text style={styles.cardSub}>
-                Set up your clinic's standard questions once to use across all patients.
-              </Text>
-            </View>
+        <View style={styles.pageWrap}>
+          {/* ROW 1: CLINIC FORMS VIEWER + ADD NEW FORM / ASSIGN TO PATIENTS */}
+          <View style={[styles.gridContainer, isTwoCol && styles.gridTwoCol]}>
+            {/* LEFT CARD: CLINIC QUESTIONNAIRES LIBRARY & EDITOR */}
+            <View style={[styles.card, isTwoCol && styles.halfCard]}>
+              <View>
+                <Text style={styles.cardTitle}>Clinic Forms & Questionnaires</Text>
+                <Text style={styles.cardSub}>
+                  Select any clinic form below to view its questions or add new items.
+                </Text>
+              </View>
 
-            <View style={styles.listScroll}>
-              {questionnaire.sections.map((s) => (
-                <View key={s.id} style={styles.sectionBox}>
-                  <Text style={styles.sectionTitle}>{s.title}</Text>
-                  {s.questions.map((q) => (
-                    <Text key={q.id} style={styles.questionItem}>
-                      • {q.label}
-                    </Text>
-                  ))}
-                </View>
-              ))}
-            </View>
-
-            <View style={styles.formSection}>
-              <Text style={styles.formHeading}>Add a Question to Clinic Form</Text>
-
+              {/* Form Selector Pills */}
               <View style={styles.pillsWrap}>
-                {questionnaire.sections.map((s) => {
-                  const active = s.id === newQuestionSection;
+                {questionnaires.map((form) => {
+                  const active = form.id === inspectedForm.id;
                   return (
                     <TouchableOpacity
-                      key={s.id}
-                      onPress={() => setNewQuestionSection(s.id)}
+                      key={form.id}
+                      onPress={() => setSelectedFormId(form.id)}
                       style={[styles.choicePill, active && styles.choicePillActive]}
                     >
                       <Text
@@ -149,33 +389,477 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
                           active && styles.choicePillTextActive,
                         ]}
                       >
-                        {s.tagLabel}
+                        {form.title}
+                        {form.isDefault ? ' (Default)' : ''}
                       </Text>
                     </TouchableOpacity>
                   );
                 })}
               </View>
 
-              <TextInput
-                value={newQuestionLabel}
-                onChangeText={setNewQuestionLabel}
-                placeholder="e.g., Are you able to keep fluids down today?"
-                placeholderTextColor={COLORS.textPlaceholder}
-                style={styles.input}
-              />
+              {Boolean(inspectedForm.description) && (
+                <Text style={styles.formDescription}>{inspectedForm.description}</Text>
+              )}
 
-              <TouchableOpacity
-                onPress={handleAddQuestion}
-                style={styles.btnPrimary}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.btnText}>+ Add Question</Text>
-              </TouchableOpacity>
+              <View style={styles.listScroll}>
+                {inspectedForm.sections.map((s) => (
+                  <View key={s.id} style={styles.sectionBox}>
+                    <Text style={styles.sectionTitle}>{s.title}</Text>
+                    {s.questions.map((q) => {
+                      const isConditional = Boolean(q.enableWhen && q.enableWhen.length > 0);
+                      return (
+                        <Text
+                          key={q.id}
+                          style={[
+                            styles.questionItem,
+                            isConditional && styles.questionItemIndented,
+                          ]}
+                        >
+                          {isConditional ? '↳ ' : '• '}
+                          {q.label}
+                          {q.type === 'choice' && q.options
+                            ? ` (${q.options.length} choices)`
+                            : q.type === 'scale'
+                            ? ` (${q.min ?? 0}–${q.max ?? 10} scale)`
+                            : ''}
+                        </Text>
+                      );
+                    })}
+                  </View>
+                ))}
+              </View>
+
+              <View style={styles.formSection}>
+                <Text style={styles.formHeading}>
+                  Add a Question to "{inspectedForm.title}"
+                </Text>
+
+                <View style={styles.pillsWrap}>
+                  {inspectedForm.sections.map((s) => {
+                    const active = s.id === newQuestionSection;
+                    return (
+                      <TouchableOpacity
+                        key={s.id}
+                        onPress={() => setNewQuestionSection(s.id)}
+                        style={[styles.choicePill, active && styles.choicePillActive]}
+                      >
+                        <Text
+                          style={[
+                            styles.choicePillText,
+                            active && styles.choicePillTextActive,
+                          ]}
+                        >
+                          {s.tagLabel}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <TextInput
+                  value={newQuestionLabel}
+                  onChangeText={setNewQuestionLabel}
+                  placeholder="e.g., Are you able to keep fluids down today?"
+                  placeholderTextColor={COLORS.textPlaceholder}
+                  style={styles.input}
+                />
+
+                <TouchableOpacity
+                  onPress={handleAddQuestionToSelectedForm}
+                  style={styles.btnPrimary}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.btnText}>+ Add Question</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* RIGHT COLUMN: ADD ANOTHER FORM + ASSIGN QUESTIONNAIRE TO PATIENTS */}
+            <View style={[styles.rightStack, isTwoCol && styles.halfCard]}>
+              {/* ADD ANOTHER FORM / QUESTIONNAIRE */}
+              <View style={styles.card}>
+                <View>
+                  <Text style={styles.cardTitle}>Add Another Form / Questionnaire</Text>
+                  <Text style={styles.cardSub}>
+                    Create a separate named questionnaire or upload an HL7 FHIR / JSON form
+                    (e.g., EPDS or a custom follow-up) for mothers to complete.
+                  </Text>
+                </View>
+
+                <View style={styles.segmentRow}>
+                  <TouchableOpacity
+                    onPress={() => setCreateMode('builder')}
+                    style={[
+                      styles.segmentBtn,
+                      createMode === 'builder' && styles.segmentBtnActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentBtnText,
+                        createMode === 'builder' && styles.segmentBtnTextActive,
+                      ]}
+                    >
+                      Create Custom Form
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setCreateMode('upload')}
+                    style={[
+                      styles.segmentBtn,
+                      createMode === 'upload' && styles.segmentBtnActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentBtnText,
+                        createMode === 'upload' && styles.segmentBtnTextActive,
+                      ]}
+                    >
+                      Upload JSON / FHIR
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                {createMode === 'builder' ? (
+                  <View style={styles.builderBody}>
+                    <TextInput
+                      value={newFormTitle}
+                      onChangeText={setNewFormTitle}
+                      placeholder="Form name (e.g., 2-Week C-Section Wound Check)"
+                      placeholderTextColor={COLORS.textPlaceholder}
+                      style={styles.input}
+                    />
+                    <TextInput
+                      value={newFormDescription}
+                      onChangeText={setNewFormDescription}
+                      placeholder="Short description for mothers (optional)"
+                      placeholderTextColor={COLORS.textPlaceholder}
+                      style={styles.input}
+                    />
+
+                    <View style={styles.draftSubBox}>
+                      <Text style={styles.formHeading}>Add Questions to New Form</Text>
+
+                      <View style={styles.pillsWrap}>
+                        {(
+                          [
+                            { id: 'boolean', label: 'Yes / No' },
+                            { id: 'scale', label: '0–10 Scale' },
+                            { id: 'choice', label: 'Multiple Choice' },
+                          ] as Array<{ id: QuestionType; label: string }>
+                        ).map((t) => {
+                          const active = draftQuestionType === t.id;
+                          return (
+                            <TouchableOpacity
+                              key={t.id}
+                              onPress={() => setDraftQuestionType(t.id)}
+                              style={[styles.choicePill, active && styles.choicePillActive]}
+                            >
+                              <Text
+                                style={[
+                                  styles.choicePillText,
+                                  active && styles.choicePillTextActive,
+                                ]}
+                              >
+                                {t.label}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+
+                      <TextInput
+                        value={draftQuestionLabel}
+                        onChangeText={setDraftQuestionLabel}
+                        placeholder="Question prompt (e.g., Have you felt overwhelmed today?)"
+                        placeholderTextColor={COLORS.textPlaceholder}
+                        style={styles.input}
+                      />
+
+                      {draftQuestionType === 'choice' && (
+                        <TextInput
+                          value={draftChoiceOptions}
+                          onChangeText={setDraftChoiceOptions}
+                          placeholder="Comma-separated options (e.g., Never, Sometimes, Often)"
+                          placeholderTextColor={COLORS.textPlaceholder}
+                          style={styles.input}
+                        />
+                      )}
+
+                      {draftQuestionType === 'boolean' && (
+                        <TouchableOpacity
+                          onPress={() => setDraftQuestionUrgent((prev) => !prev)}
+                          style={styles.checkRow}
+                        >
+                          <View
+                            style={[
+                              styles.checkbox,
+                              draftQuestionUrgent && styles.checkboxChecked,
+                            ]}
+                          >
+                            {draftQuestionUrgent && (
+                              <Text style={styles.checkboxMark}>✓</Text>
+                            )}
+                          </View>
+                          <Text style={styles.checkLabel}>
+                            Flag "Yes" with calm immediate-care guidance (911 / Health811)
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+
+                      <TouchableOpacity
+                        onPress={handleStageDraftQuestion}
+                        style={styles.btnOutline}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={styles.btnOutlineText}>+ Add Question to Draft</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {draftQuestions.length > 0 && (
+                      <View style={styles.sectionBox}>
+                        <Text style={styles.sectionTitle}>
+                          Draft Questions ({draftQuestions.length})
+                        </Text>
+                        {draftQuestions.map((dq, idx) => (
+                          <View key={dq.id} style={styles.draftRow}>
+                            <Text style={styles.draftRowText}>
+                              {idx + 1}. {dq.label} ({dq.type})
+                            </Text>
+                            <TouchableOpacity
+                              onPress={() =>
+                                setDraftQuestions((prev) =>
+                                  prev.filter((item) => item.id !== dq.id)
+                                )
+                              }
+                            >
+                              <Text style={styles.removeText}>Remove</Text>
+                            </TouchableOpacity>
+                          </View>
+                        ))}
+                      </View>
+                    )}
+
+                    <TouchableOpacity
+                      onPress={handleCreateCustomForm}
+                      style={styles.btnPrimary}
+                      activeOpacity={0.85}
+                    >
+                      <Text style={styles.btnText}>+ Save New Questionnaire</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <View style={styles.builderBody}>
+                    <View style={styles.uploadActionRow}>
+                      {Platform.OS === 'web' && (
+                        <TouchableOpacity
+                          onPress={handlePickJsonFileWeb}
+                          style={styles.btnOutline}
+                        >
+                          <Text style={styles.btnOutlineText}>Choose .json File</Text>
+                        </TouchableOpacity>
+                      )}
+                      <TouchableOpacity
+                        onPress={() => {
+                          setUploadJsonDraft(SAMPLE_UPLOAD_JSON);
+                          setUploadErrors([]);
+                        }}
+                        style={styles.btnOutline}
+                      >
+                        <Text style={styles.btnOutlineText}>Load Sample Form JSON</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <TextInput
+                      value={uploadJsonDraft}
+                      onChangeText={(txt) => {
+                        setUploadJsonDraft(txt);
+                        if (uploadErrors.length > 0) setUploadErrors([]);
+                      }}
+                      multiline
+                      numberOfLines={6}
+                      placeholder="Paste HL7 FHIR R4 Questionnaire JSON or PCMaternal form JSON..."
+                      placeholderTextColor={COLORS.textPlaceholder}
+                      style={styles.jsonInput}
+                      textAlignVertical="top"
+                    />
+
+                    {uploadErrors.length > 0 && (
+                      <View style={styles.errorBox}>
+                        {uploadErrors.map((err, i) => (
+                          <Text key={i} style={styles.errorText}>
+                            • {err}
+                          </Text>
+                        ))}
+                      </View>
+                    )}
+
+                    <TouchableOpacity
+                      onPress={handleUploadJsonForm}
+                      style={styles.btnPrimary}
+                      activeOpacity={0.85}
+                    >
+                      <Text style={styles.btnText}>Upload & Save Questionnaire</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+
+              {/* ASSIGN QUESTIONNAIRE TO PATIENTS */}
+              <View style={styles.card}>
+                <View>
+                  <Text style={styles.cardTitle}>Assign Questionnaire to Patients</Text>
+                  <Text style={styles.cardSub}>
+                    Send any clinic form (e.g., EPDS, Sepsis Check, or a custom form) to a
+                    specific mother or all clinic mothers.
+                  </Text>
+                </View>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.formHeading}>1. Choose Questionnaire</Text>
+                  <View style={styles.pillsWrap}>
+                    {questionnaires.map((form) => {
+                      const active = form.id === assignFormId;
+                      return (
+                        <TouchableOpacity
+                          key={form.id}
+                          onPress={() => setAssignFormId(form.id)}
+                          style={[styles.choicePill, active && styles.choicePillActive]}
+                        >
+                          <Text
+                            style={[
+                              styles.choicePillText,
+                              active && styles.choicePillTextActive,
+                            ]}
+                          >
+                            {form.title}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.formHeading}>2. Choose Patient(s)</Text>
+                  <View style={styles.pillsWrap}>
+                    <TouchableOpacity
+                      onPress={() => setAssignTargetPatientId('all')}
+                      style={[
+                        styles.choicePill,
+                        assignTargetPatientId === 'all' && styles.choicePillActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.choicePillText,
+                          assignTargetPatientId === 'all' && styles.choicePillTextActive,
+                        ]}
+                      >
+                        All Mothers (Clinic-Wide)
+                      </Text>
+                    </TouchableOpacity>
+
+                    {patients.map((pat) => {
+                      const active = assignTargetPatientId === pat.id;
+                      return (
+                        <TouchableOpacity
+                          key={pat.id}
+                          onPress={() => setAssignTargetPatientId(pat.id)}
+                          style={[styles.choicePill, active && styles.choicePillActive]}
+                        >
+                          <Text
+                            style={[
+                              styles.choicePillText,
+                              active && styles.choicePillTextActive,
+                            ]}
+                          >
+                            {pat.fullName} (D{pat.postpartumDay})
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <TextInput
+                  value={assignNote}
+                  onChangeText={setAssignNote}
+                  placeholder="Optional note for the mother (e.g., Please fill out before your call)"
+                  placeholderTextColor={COLORS.textPlaceholder}
+                  style={styles.input}
+                />
+
+                <TouchableOpacity
+                  onPress={handleAssignForm}
+                  style={styles.btnSecondary}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.btnText}>Assign Questionnaire</Text>
+                </TouchableOpacity>
+
+                {/* Active Form Assignments List */}
+                {formAssignments.length > 0 && (
+                  <View style={styles.formSection}>
+                    <Text style={styles.formHeading}>
+                      Assigned Forms ({formAssignments.length})
+                    </Text>
+                    <View style={styles.listScroll}>
+                      {formAssignments.map((assign) => {
+                        const formObj = questionnaires.find(
+                          (q) => q.id === assign.questionnaireId
+                        );
+                        const patObj = assign.patientId
+                          ? patients.find((p) => p.id === assign.patientId)
+                          : null;
+                        const isCompleted = assign.status === 'completed';
+
+                        return (
+                          <View key={assign.id} style={styles.assignmentRow}>
+                            <View style={styles.assignmentTop}>
+                              <Text style={styles.resTitle}>
+                                {formObj?.title ?? 'Questionnaire'}
+                              </Text>
+                              <View
+                                style={[
+                                  styles.statusBadge,
+                                  isCompleted ? styles.statusDone : styles.statusPending,
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.statusBadgeText,
+                                    isCompleted
+                                      ? styles.statusDoneText
+                                      : styles.statusPendingText,
+                                  ]}
+                                >
+                                  {isCompleted ? 'Completed' : 'Pending'}
+                                </Text>
+                              </View>
+                            </View>
+                            <Text style={styles.resSummary}>
+                              Assigned to:{' '}
+                              {patObj
+                                ? `${patObj.fullName} (Day ${patObj.postpartumDay})`
+                                : 'All Clinic Mothers'}
+                            </Text>
+                            {Boolean(assign.note) && (
+                              <Text style={styles.assignmentNote}>"{assign.note}"</Text>
+                            )}
+                          </View>
+                        );
+                      })}
+                    </View>
+                  </View>
+                )}
+              </View>
             </View>
           </View>
 
-          {/* RESOURCE LIBRARY BUILDER */}
-          <View style={[styles.card, isTwoCol && styles.halfCard]}>
+          {/* ROW 2: RESOURCE LIBRARY BUILDER */}
+          <View style={styles.card}>
             <View>
               <Text style={styles.cardTitle}>Clinic Resource Library</Text>
               <Text style={styles.cardSub}>
@@ -183,73 +867,75 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
               </Text>
             </View>
 
-            <View style={styles.listScroll}>
-              {resources.map((res) => (
-                <View key={res.id} style={styles.sectionBox}>
-                  <Text style={styles.resCat}>{res.category}</Text>
-                  <Text style={styles.resTitle}>{res.title}</Text>
-                  {Boolean(res.summary) && (
-                    <Text style={styles.resSummary}>{res.summary}</Text>
-                  )}
-                </View>
-              ))}
-            </View>
-
-            <View style={styles.formSection}>
-              <Text style={styles.formHeading}>Add New Resource Link</Text>
-
-              <View style={styles.pillsWrap}>
-                {RESOURCE_CATEGORIES.map((cat) => {
-                  const active = cat === resCategory;
-                  return (
-                    <TouchableOpacity
-                      key={cat}
-                      onPress={() => setResCategory(cat)}
-                      style={[styles.choicePill, active && styles.choicePillActive]}
-                    >
-                      <Text
-                        style={[
-                          styles.choicePillText,
-                          active && styles.choicePillTextActive,
-                        ]}
-                      >
-                        {cat}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+            <View style={[styles.gridContainer, isTwoCol && styles.gridTwoCol]}>
+              <View style={[styles.listScroll, isTwoCol && styles.halfCard]}>
+                {resources.map((res) => (
+                  <View key={res.id} style={styles.sectionBox}>
+                    <Text style={styles.resCat}>{res.category}</Text>
+                    <Text style={styles.resTitle}>{res.title}</Text>
+                    {Boolean(res.summary) && (
+                      <Text style={styles.resSummary}>{res.summary}</Text>
+                    )}
+                  </View>
+                ))}
               </View>
 
-              <TextInput
-                value={resTitle}
-                onChangeText={setResTitle}
-                placeholder="Title (e.g., Ontario Postpartum C-Section Guide)"
-                placeholderTextColor={COLORS.textPlaceholder}
-                style={styles.input}
-              />
-              <TextInput
-                value={resSummary}
-                onChangeText={setResSummary}
-                placeholder="Brief summary for mothers (optional)"
-                placeholderTextColor={COLORS.textPlaceholder}
-                style={styles.input}
-              />
-              <TextInput
-                value={resUrl}
-                onChangeText={setResUrl}
-                placeholder="https://..."
-                placeholderTextColor={COLORS.textPlaceholder}
-                autoCapitalize="none"
-                style={styles.input}
-              />
+              <View style={[styles.formSectionNoBorder, isTwoCol && styles.halfCard]}>
+                <Text style={styles.formHeading}>Add New Resource Link</Text>
 
-              <TouchableOpacity
-                onPress={handleAddResource}
-                style={styles.btnSecondary}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.btnText}>+ Save Resource</Text>
-              </TouchableOpacity>
+                <View style={styles.pillsWrap}>
+                  {RESOURCE_CATEGORIES.map((cat) => {
+                    const active = cat === resCategory;
+                    return (
+                      <TouchableOpacity
+                        key={cat}
+                        onPress={() => setResCategory(cat)}
+                        style={[styles.choicePill, active && styles.choicePillActive]}
+                      >
+                        <Text
+                          style={[
+                            styles.choicePillText,
+                            active && styles.choicePillTextActive,
+                          ]}
+                        >
+                          {cat}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <TextInput
+                  value={resTitle}
+                  onChangeText={setResTitle}
+                  placeholder="Title (e.g., Ontario Postpartum C-Section Guide)"
+                  placeholderTextColor={COLORS.textPlaceholder}
+                  style={styles.input}
+                />
+                <TextInput
+                  value={resSummary}
+                  onChangeText={setResSummary}
+                  placeholder="Brief summary for mothers (optional)"
+                  placeholderTextColor={COLORS.textPlaceholder}
+                  style={styles.input}
+                />
+                <TextInput
+                  value={resUrl}
+                  onChangeText={setResUrl}
+                  placeholder="https://..."
+                  placeholderTextColor={COLORS.textPlaceholder}
+                  autoCapitalize="none"
+                  style={styles.input}
+                />
+
+                <TouchableOpacity
+                  onPress={handleAddResource}
+                  style={styles.btnSecondary}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.btnText}>+ Save Resource</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
         </View>
@@ -263,8 +949,10 @@ export const ClinicSetupScreen: React.FC<Props> = ({ navigation }) => {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: COLORS.surfaceBg },
   scrollContent: { padding: 18, alignItems: 'center' },
-  gridContainer: { width: '100%', maxWidth: 1080, gap: 20 },
+  pageWrap: { width: '100%', maxWidth: 1120, gap: 20 },
+  gridContainer: { width: '100%', gap: 20 },
   gridTwoCol: { flexDirection: 'row', alignItems: 'flex-start' },
+  rightStack: { gap: 20 },
   card: {
     backgroundColor: COLORS.cardBg,
     borderRadius: RADII.card,
@@ -276,7 +964,8 @@ const styles = StyleSheet.create({
   },
   halfCard: { flex: 1 },
   cardTitle: { fontSize: 18, fontWeight: '700', color: COLORS.primary },
-  cardSub: { fontSize: 12, color: COLORS.textMuted, marginTop: 3 },
+  cardSub: { fontSize: 12, color: COLORS.textMuted, marginTop: 3, lineHeight: 17 },
+  formDescription: { fontSize: 12, color: COLORS.textMuted, lineHeight: 17 },
   listScroll: { gap: 8 },
   sectionBox: {
     backgroundColor: COLORS.chromeBg,
@@ -284,10 +973,11 @@ const styles = StyleSheet.create({
     borderColor: COLORS.chromeBorder,
     borderRadius: RADII.panel,
     padding: 13,
-    gap: 3,
+    gap: 4,
   },
   sectionTitle: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
-  questionItem: { fontSize: 12, color: COLORS.textMuted },
+  questionItem: { fontSize: 12, color: COLORS.textMuted, lineHeight: 17 },
+  questionItemIndented: { marginLeft: 14, color: COLORS.secondary },
   resCat: {
     fontSize: 10,
     fontWeight: '700',
@@ -303,7 +993,11 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     gap: 10,
   },
+  formSectionNoBorder: {
+    gap: 10,
+  },
   formHeading: { fontSize: 12, fontWeight: '600', color: COLORS.primary },
+  fieldGroup: { gap: 8 },
   pillsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   choicePill: {
     paddingHorizontal: 10,
@@ -319,6 +1013,54 @@ const styles = StyleSheet.create({
   },
   choicePillText: { fontSize: 11, fontWeight: '500', color: COLORS.textMuted },
   choicePillTextActive: { color: '#ffffff', fontWeight: '600' },
+  segmentRow: { flexDirection: 'row', gap: 8 },
+  segmentBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: RADII.input,
+    borderWidth: 1,
+    borderColor: COLORS.inputBorder,
+    backgroundColor: COLORS.chromeBg,
+    alignItems: 'center',
+  },
+  segmentBtnActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  segmentBtnText: { fontSize: 12, fontWeight: '600', color: COLORS.primary },
+  segmentBtnTextActive: { color: '#ffffff' },
+  builderBody: { gap: 10 },
+  draftSubBox: {
+    backgroundColor: COLORS.chromeBg,
+    borderWidth: 1,
+    borderColor: COLORS.chromeBorder,
+    borderRadius: RADII.panel,
+    padding: 12,
+    gap: 9,
+  },
+  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  checkbox: {
+    width: 17,
+    height: 17,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+    backgroundColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxChecked: { backgroundColor: COLORS.primary },
+  checkboxMark: { color: '#ffffff', fontSize: 10, fontWeight: '700' },
+  checkLabel: { fontSize: 11, color: COLORS.textMuted, flex: 1 },
+  draftRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  draftRowText: { fontSize: 12, color: COLORS.primary, flex: 1 },
+  removeText: { fontSize: 11, fontWeight: '600', color: COLORS.amberText },
+  uploadActionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   input: {
     height: 40,
     borderWidth: 1,
@@ -329,6 +1071,51 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
     backgroundColor: '#ffffff',
   },
+  jsonInput: {
+    minHeight: 120,
+    borderWidth: 1,
+    borderColor: COLORS.inputBorder,
+    borderRadius: RADII.input,
+    padding: 12,
+    fontSize: 11,
+    color: COLORS.primary,
+    backgroundColor: '#ffffff',
+    fontFamily: Platform.OS === 'web' ? 'monospace' : undefined,
+  },
+  errorBox: {
+    backgroundColor: COLORS.amberBg,
+    borderWidth: 1,
+    borderColor: COLORS.amberBorder,
+    borderRadius: RADII.panel,
+    padding: 10,
+    gap: 4,
+  },
+  errorText: { fontSize: 11, color: COLORS.amberText },
+  assignmentRow: {
+    backgroundColor: COLORS.chromeBg,
+    borderWidth: 1,
+    borderColor: COLORS.chromeBorder,
+    borderRadius: RADII.panel,
+    padding: 12,
+    gap: 4,
+  },
+  assignmentTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  assignmentNote: { fontSize: 11, color: COLORS.primary, fontStyle: 'italic' },
+  statusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: RADII.badge,
+  },
+  statusPending: { backgroundColor: '#fef3c7' },
+  statusDone: { backgroundColor: '#d1fae5' },
+  statusBadgeText: { fontSize: 10, fontWeight: '700' },
+  statusPendingText: { color: COLORS.amberText },
+  statusDoneText: { color: COLORS.emeraldText },
   btnPrimary: {
     height: 42,
     backgroundColor: COLORS.primary,
@@ -343,5 +1130,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  btnOutline: {
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: RADII.input,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.cardBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  btnOutlineText: { fontSize: 12, fontWeight: '600', color: COLORS.primary },
   btnText: { color: '#ffffff', fontSize: 12, fontWeight: '600' },
 });

@@ -7,11 +7,14 @@ import React, {
   useState,
 } from 'react';
 import {
+  BUILT_IN_QUESTIONNAIRES,
+  buildPatientProfileSnapshot,
   DEFAULT_CLINIC_ID,
   DEFAULT_CLINIC_NAME,
   DEFAULT_NURSE_NAME,
   DEFAULT_QUESTIONNAIRE,
   DEFAULT_RESOURCES,
+  INITIAL_FORM_ASSIGNMENTS,
   INITIAL_PATIENTS,
   INITIAL_RESPONSES,
 } from '../data/seedDefaults';
@@ -20,6 +23,12 @@ import {
   PCMaternalCoreBridge,
 } from '../native/NativePCMaternalCore';
 import { fhirApi } from '../services/fhirApi';
+import {
+  computeQuestionnaireScore,
+  parseUploadedQuestionnaire,
+  pruneHiddenAnswers,
+  type ParseQuestionnaireResult,
+} from '../services/questionnaireParser';
 import {
   isSupabaseConfigured,
   subscribeToCareUpdates,
@@ -31,6 +40,8 @@ import type {
   ClinicianAction,
   DeliveryType,
   DiffItem,
+  FormAssignment,
+  PatientClinicalProfileFields,
   PatientProfile,
   QuestionnaireTemplate,
   SubmissionRecordModel,
@@ -48,25 +59,47 @@ interface AppStateContextValue {
   setActivePatientId: (id: string) => void;
   activePatient: PatientProfile;
   patients: PatientProfile[];
+  /** Clinic's default postpartum recovery check-in form (backward-compatible getter) */
   questionnaire: QuestionnaireTemplate;
+  /** All active clinic forms (default check-in, built-in presets like EPDS, clinician uploads) */
+  questionnaires: QuestionnaireTemplate[];
+  formAssignments: FormAssignment[];
   resources: ClinicResource[];
   responses: SubmissionRecordModel[];
   toastMessage: string | null;
   showToast: (msg: string) => void;
 
   // Auth & onboarding
-  signIn: (email: string, password: string, portal: UserRole) => Promise<{ needsRegistration: boolean }>;
-  signUp: (email: string, password: string, portal: UserRole) => Promise<{ needsRegistration: boolean }>;
+  signIn: (
+    email: string,
+    password: string,
+    portal: UserRole
+  ) => Promise<{ needsRegistration: boolean }>;
+  signUp: (
+    email: string,
+    password: string,
+    portal: UserRole
+  ) => Promise<{ needsRegistration: boolean }>;
   signOut: () => Promise<void>;
-  completePatientRegistration: (input: {
-    fullName: string;
-    dob: string;
-    deliveryDate: string;
-    deliveryType: DeliveryType;
-    phone: string;
-    phipaConsent: boolean;
-    email?: string;
-  }) => Promise<void>;
+  completePatientRegistration: (
+    input: {
+      fullName: string;
+      dob: string;
+      deliveryDate: string;
+      deliveryType: DeliveryType;
+      phone: string;
+      phipaConsent: boolean;
+      email?: string;
+    } & Partial<PatientClinicalProfileFields>
+  ) => Promise<void>;
+  updatePatientProfile: (
+    patientId: string,
+    updates: Partial<PatientClinicalProfileFields> & {
+      dob?: string;
+      deliveryDate?: string;
+      deliveryType?: DeliveryType;
+    }
+  ) => Promise<void>;
 
   // Patient submissions
   submitCheckIn: (params: {
@@ -76,6 +109,8 @@ interface AppStateContextValue {
     answers: AnswerMap;
     verbatimComment: string;
     patientCallRequested: boolean;
+    questionnaireId?: string;
+    assignmentId?: string;
   }) => Promise<SubmissionRecordModel>;
 
   // Clinician actions & setup
@@ -86,7 +121,25 @@ interface AppStateContextValue {
     callRequested: boolean;
   }) => Promise<void>;
   sendCheckInInvite: (patientId: string) => Promise<void>;
-  addQuestionnaireQuestion: (sectionId: string, label: string, urgent?: boolean) => Promise<void>;
+  addQuestionnaireQuestion: (
+    sectionId: string,
+    label: string,
+    urgent?: boolean,
+    questionnaireId?: string
+  ) => Promise<void>;
+  uploadQuestionnaireFromJson: (
+    rawJsonText: string
+  ) => Promise<ParseQuestionnaireResult>;
+  addQuestionnaireTemplate: (
+    template: QuestionnaireTemplate
+  ) => Promise<QuestionnaireTemplate>;
+  assignQuestionnaireToPatient: (params: {
+    questionnaireId: string;
+    patientId: string | null;
+    note?: string;
+  }) => Promise<FormAssignment>;
+  getPendingAssignmentsForPatient: (patientId: string) => FormAssignment[];
+  getQuestionnaireById: (questionnaireId: string) => QuestionnaireTemplate;
   addClinicResource: (input: Omit<ClinicResource, 'id' | 'clinicId'>) => Promise<void>;
 
   // Deterministic C++17-parity helpers
@@ -103,10 +156,27 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const [patients, setPatients] = useState<PatientProfile[]>(INITIAL_PATIENTS);
   const [activePatientId, setActivePatientId] = useState<string>(INITIAL_PATIENTS[0].id);
-  const [questionnaire, setQuestionnaire] = useState<QuestionnaireTemplate>(DEFAULT_QUESTIONNAIRE);
+  const [questionnaires, setQuestionnaires] =
+    useState<QuestionnaireTemplate[]>(BUILT_IN_QUESTIONNAIRES);
+  const [formAssignments, setFormAssignments] =
+    useState<FormAssignment[]>(INITIAL_FORM_ASSIGNMENTS);
   const [resources, setResources] = useState<ClinicResource[]>(DEFAULT_RESOURCES);
   const [responses, setResponses] = useState<SubmissionRecordModel[]>(INITIAL_RESPONSES);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const questionnaire = useMemo(
+    () =>
+      questionnaires.find((q) => q.isDefault) ??
+      questionnaires[0] ??
+      DEFAULT_QUESTIONNAIRE,
+    [questionnaires]
+  );
+
+  const getQuestionnaireById = useCallback(
+    (questionnaireId: string): QuestionnaireTemplate =>
+      questionnaires.find((q) => q.id === questionnaireId) ?? questionnaire,
+    [questionnaires, questionnaire]
+  );
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -121,14 +191,22 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!sessionData.session) return;
 
     try {
-      const [remotePatients, remoteQ, remoteRes, remoteResponses] = await Promise.all([
+      const [
+        remotePatients,
+        remoteQuestionnaires,
+        remoteAssignments,
+        remoteRes,
+        remoteResponses,
+      ] = await Promise.all([
         fhirApi.fetchPatients(),
-        fhirApi.fetchActiveQuestionnaire(DEFAULT_CLINIC_ID),
+        fhirApi.fetchQuestionnaires(DEFAULT_CLINIC_ID),
+        fhirApi.fetchFormAssignments(),
         fhirApi.fetchResources(DEFAULT_CLINIC_ID),
         fhirApi.fetchQuestionnaireResponses(),
       ]);
       if (remotePatients.length > 0) setPatients(remotePatients);
-      if (remoteQ) setQuestionnaire(remoteQ);
+      if (remoteQuestionnaires.length > 0) setQuestionnaires(remoteQuestionnaires);
+      if (remoteAssignments.length >= 0) setFormAssignments(remoteAssignments);
       if (remoteRes.length > 0) setResources(remoteRes);
       if (remoteResponses.length >= 0) setResponses(remoteResponses);
     } catch {
@@ -180,7 +258,6 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           return { needsRegistration: false };
         }
 
-        // Demo/offline fallback matching PCMaternal-prototype.html
         if (portal === 'clinician') {
           setCurrentRole('clinician');
           showToast(`Signed in as ${DEFAULT_NURSE_NAME}`);
@@ -241,15 +318,17 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const completePatientRegistration = useCallback(
-    async (input: {
-      fullName: string;
-      dob: string;
-      deliveryDate: string;
-      deliveryType: DeliveryType;
-      phone: string;
-      phipaConsent: boolean;
-      email?: string;
-    }) => {
+    async (
+      input: {
+        fullName: string;
+        dob: string;
+        deliveryDate: string;
+        deliveryType: DeliveryType;
+        phone: string;
+        phipaConsent: boolean;
+        email?: string;
+      } & Partial<PatientClinicalProfileFields>
+    ) => {
       if (isSupabaseConfigured && supabase) {
         try {
           const created = await fhirApi.registerPatient({
@@ -275,10 +354,17 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         firstName,
         fullName: input.fullName.trim(),
         dob: input.dob,
+        babyDob: input.babyDob ?? input.deliveryDate,
         deliveryDate: input.deliveryDate,
         postpartumDay: 7,
         deliveryType: input.deliveryType,
         phone: input.phone,
+        allergies: input.allergies ?? [],
+        bloodType: input.bloodType ?? 'Unknown',
+        currentMedications: input.currentMedications ?? '',
+        healthConditions: input.healthConditions ?? '',
+        mentalHealthHistory: input.mentalHealthHistory ?? '',
+        familyHistory: input.familyHistory ?? '',
         phipaConsent: input.phipaConsent,
         pingActive: true,
         pingMessage: `${DEFAULT_NURSE_NAME} invited you to complete your Day 7 check-in`,
@@ -291,6 +377,34 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [showToast]
   );
 
+  const updatePatientProfile = useCallback(
+    async (
+      patientId: string,
+      updates: Partial<PatientClinicalProfileFields> & {
+        dob?: string;
+        deliveryDate?: string;
+        deliveryType?: DeliveryType;
+      }
+    ) => {
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const updated = await fhirApi.updatePatientProfile(patientId, updates);
+          setPatients((prev) => prev.map((p) => (p.id === patientId ? updated : p)));
+          showToast('Patient clinical profile updated.');
+          return;
+        } catch {
+          // Offline fallback
+        }
+      }
+
+      setPatients((prev) =>
+        prev.map((p) => (p.id === patientId ? { ...p, ...updates } : p))
+      );
+      showToast('Patient clinical profile updated.');
+    },
+    [showToast]
+  );
+
   const submitCheckIn = useCallback(
     async (params: {
       submissionType: SubmissionType;
@@ -299,36 +413,64 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       answers: AnswerMap;
       verbatimComment: string;
       patientCallRequested: boolean;
+      questionnaireId?: string;
+      assignmentId?: string;
     }) => {
+      const targetForm = params.questionnaireId
+        ? getQuestionnaireById(params.questionnaireId)
+        : questionnaire;
+      const prunedAnswers = pruneHiddenAnswers(targetForm, params.answers);
+      const computedScore = computeQuestionnaireScore(prunedAnswers, targetForm);
+      const profileSnapshot = buildPatientProfileSnapshot(activePatient);
       const authored = new Date().toISOString();
+
       const draft: SubmissionRecordModel = {
         id: `qr-${Date.now()}`,
         patientId: activePatient.id,
-        questionnaireId: questionnaire.id,
+        questionnaireId: targetForm.id,
+        questionnaireTitle: targetForm.title,
         submissionType: params.submissionType,
         checkpointLabel: params.checkpointLabel,
         authored,
         status: 'awaiting-review',
         selectedTags: params.selectedTags,
-        answers: params.answers,
+        answers: prunedAnswers,
         verbatimComment: params.verbatimComment,
         patientCallRequested: params.patientCallRequested,
+        patientProfileSnapshot: profileSnapshot,
+        computedScore,
         integrityHash: '',
         clinicianActions: [],
       };
 
-      const nativeRec = buildNativeSubmissionRecord(draft, questionnaire);
+      const nativeRec = buildNativeSubmissionRecord(draft, targetForm);
       draft.integrityHash = PCMaternalCoreBridge.computeIntegrityHash(nativeRec);
+
+      const markCompletedLocally = (responseId: string) => {
+        if (params.submissionType === 'Scheduled Check-In' && targetForm.isDefault) {
+          setPatients((prev) =>
+            prev.map((p) => (p.id === activePatient.id ? { ...p, pingActive: false } : p))
+          );
+        }
+        setFormAssignments((prev) =>
+          prev.map((a) => {
+            const matchesExplicit = params.assignmentId && a.id === params.assignmentId;
+            const matchesPatientForm =
+              a.status === 'pending' &&
+              a.questionnaireId === targetForm.id &&
+              a.patientId === activePatient.id;
+            return matchesExplicit || matchesPatientForm
+              ? { ...a, status: 'completed', completedResponseId: responseId }
+              : a;
+          })
+        );
+      };
 
       if (isSupabaseConfigured && supabase) {
         try {
-          const saved = await fhirApi.submitQuestionnaireResponse(draft, questionnaire);
+          const saved = await fhirApi.submitQuestionnaireResponse(draft, targetForm);
           setResponses((prev) => [saved, ...prev]);
-          if (params.submissionType === 'Scheduled Check-In') {
-            setPatients((prev) =>
-              prev.map((p) => (p.id === activePatient.id ? { ...p, pingActive: false } : p))
-            );
-          }
+          markCompletedLocally(saved.id);
           return saved;
         } catch {
           // Fallback to local state if offline
@@ -336,14 +478,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
 
       setResponses((prev) => [draft, ...prev]);
-      if (params.submissionType === 'Scheduled Check-In') {
-        setPatients((prev) =>
-          prev.map((p) => (p.id === activePatient.id ? { ...p, pingActive: false } : p))
-        );
-      }
+      markCompletedLocally(draft.id);
       return draft;
     },
-    [activePatient.id, questionnaire]
+    [activePatient, getQuestionnaireById, questionnaire]
   );
 
   const sendClinicianFollowUp = useCallback(
@@ -414,10 +552,19 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const addQuestionnaireQuestion = useCallback(
-    async (sectionId: string, label: string, urgent = false) => {
+    async (
+      sectionId: string,
+      label: string,
+      urgent = false,
+      questionnaireId?: string
+    ) => {
+      const targetForm = questionnaireId
+        ? getQuestionnaireById(questionnaireId)
+        : questionnaire;
+
       const updated: QuestionnaireTemplate = {
-        ...questionnaire,
-        sections: questionnaire.sections.map((s) =>
+        ...targetForm,
+        sections: targetForm.sections.map((s) =>
           s.id === sectionId
             ? {
                 ...s,
@@ -427,7 +574,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                     id: `custom_${Date.now()}`,
                     label: label.trim(),
                     type: 'boolean',
-                    ...(urgent ? { urgent: true } : {}),
+                    ...(urgent ? { urgent: true, urgentCategory: 'physical' } : {}),
                   },
                 ],
               }
@@ -438,18 +585,125 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (isSupabaseConfigured && supabase) {
         try {
           const saved = await fhirApi.updateQuestionnaire(updated);
-          setQuestionnaire(saved);
-          showToast("Added question to clinic's standard check-in form.");
+          setQuestionnaires((prev) =>
+            prev.map((q) => (q.id === saved.id ? saved : q))
+          );
+          showToast(`Added question to "${saved.title}".`);
           return;
         } catch {
           // Offline fallback
         }
       }
 
-      setQuestionnaire(updated);
-      showToast("Added question to clinic's standard check-in form.");
+      setQuestionnaires((prev) =>
+        prev.map((q) => (q.id === updated.id ? updated : q))
+      );
+      showToast(`Added question to "${updated.title}".`);
     },
-    [questionnaire, showToast]
+    [getQuestionnaireById, questionnaire, showToast]
+  );
+
+  const addQuestionnaireTemplate = useCallback(
+    async (template: QuestionnaireTemplate): Promise<QuestionnaireTemplate> => {
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const saved = await fhirApi.createQuestionnaire(template);
+          setQuestionnaires((prev) => [...prev, saved]);
+          showToast(`Uploaded form "${saved.title}" to clinic library.`);
+          return saved;
+        } catch {
+          // Offline fallback
+        }
+      }
+
+      const localCopy: QuestionnaireTemplate = {
+        ...template,
+        id: template.id || `form-${Date.now()}`,
+        clinicId: DEFAULT_CLINIC_ID,
+      };
+      setQuestionnaires((prev) => [
+        ...prev.filter((q) => q.id !== localCopy.id),
+        localCopy,
+      ]);
+      showToast(`Uploaded form "${localCopy.title}" to clinic library.`);
+      return localCopy;
+    },
+    [showToast]
+  );
+
+  const uploadQuestionnaireFromJson = useCallback(
+    async (rawJsonText: string): Promise<ParseQuestionnaireResult> => {
+      const parsed = parseUploadedQuestionnaire(rawJsonText, DEFAULT_CLINIC_ID);
+      if (!parsed.ok) {
+        showToast(parsed.errors[0] ?? 'Unable to upload questionnaire.');
+        return parsed;
+      }
+      const saved = await addQuestionnaireTemplate(parsed.template);
+      return { ok: true, template: saved };
+    },
+    [addQuestionnaireTemplate, showToast]
+  );
+
+  const assignQuestionnaireToPatient = useCallback(
+    async (params: {
+      questionnaireId: string;
+      patientId: string | null;
+      note?: string;
+    }): Promise<FormAssignment> => {
+      const form = getQuestionnaireById(params.questionnaireId);
+      const targetPat = params.patientId
+        ? patients.find((p) => p.id === params.patientId)
+        : null;
+
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const created = await fhirApi.assignForm({
+            clinicId: DEFAULT_CLINIC_ID,
+            questionnaireId: params.questionnaireId,
+            patientId: params.patientId,
+            note: params.note,
+          });
+          setFormAssignments((prev) => [created, ...prev]);
+          showToast(
+            targetPat
+              ? `Assigned "${form.title}" to ${targetPat.fullName}.`
+              : `Assigned "${form.title}" clinic-wide.`
+          );
+          return created;
+        } catch {
+          // Offline fallback
+        }
+      }
+
+      const localAssignment: FormAssignment = {
+        id: `assign-${Date.now()}`,
+        clinicId: DEFAULT_CLINIC_ID,
+        patientId: params.patientId,
+        questionnaireId: params.questionnaireId,
+        assignedBy: DEFAULT_NURSE_NAME,
+        note: params.note ?? '',
+        status: 'pending',
+        assignedAt: new Date().toISOString(),
+      };
+      setFormAssignments((prev) => [localAssignment, ...prev]);
+      showToast(
+        targetPat
+          ? `Assigned "${form.title}" to ${targetPat.fullName}.`
+          : `Assigned "${form.title}" clinic-wide.`
+      );
+      return localAssignment;
+    },
+    [getQuestionnaireById, patients, showToast]
+  );
+
+  const getPendingAssignmentsForPatient = useCallback(
+    (patientId: string): FormAssignment[] =>
+      formAssignments.filter(
+        (a) =>
+          a.status === 'pending' &&
+          (a.patientId === patientId || a.patientId === null)
+      ),
+    [formAssignments]
   );
 
   const addClinicResource = useCallback(
@@ -481,28 +735,34 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const computeDiffsForSubmission = useCallback(
     (resp: SubmissionRecordModel): DiffItem[] => {
-      const patResps = responses
-        .filter((r) => r.patientId === resp.patientId)
+      const sameFormResps = responses
+        .filter(
+          (r) =>
+            r.patientId === resp.patientId &&
+            r.questionnaireId === resp.questionnaireId
+        )
         .sort((a, b) => new Date(a.authored).getTime() - new Date(b.authored).getTime());
-      const idx = patResps.findIndex((r) => r.id === resp.id);
+      const idx = sameFormResps.findIndex((r) => r.id === resp.id);
       if (idx <= 0) return [];
-      const prevNative = buildNativeSubmissionRecord(patResps[idx - 1], questionnaire);
-      const curNative = buildNativeSubmissionRecord(resp, questionnaire);
+      const form = getQuestionnaireById(resp.questionnaireId);
+      const prevNative = buildNativeSubmissionRecord(sameFormResps[idx - 1], form);
+      const curNative = buildNativeSubmissionRecord(resp, form);
       return PCMaternalCoreBridge.computeSubmissionDiff(prevNative, curNative);
     },
-    [questionnaire, responses]
+    [getQuestionnaireById, responses]
   );
 
   const exportFhirJsonForSubmission = useCallback(
     (resp: SubmissionRecordModel): string => {
-      const nativeRec = buildNativeSubmissionRecord(resp, questionnaire);
+      const form = getQuestionnaireById(resp.questionnaireId);
+      const nativeRec = buildNativeSubmissionRecord(resp, form);
       return PCMaternalCoreBridge.toFhirQuestionnaireResponseJson(
         nativeRec,
-        questionnaire.id,
+        form.id,
         resp.selectedTags
       );
     },
-    [questionnaire]
+    [getQuestionnaireById]
   );
 
   return (
@@ -518,6 +778,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         activePatient,
         patients,
         questionnaire,
+        questionnaires,
+        formAssignments,
         resources,
         responses,
         toastMessage,
@@ -526,10 +788,16 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         signUp,
         signOut,
         completePatientRegistration,
+        updatePatientProfile,
         submitCheckIn,
         sendClinicianFollowUp,
         sendCheckInInvite,
         addQuestionnaireQuestion,
+        uploadQuestionnaireFromJson,
+        addQuestionnaireTemplate,
+        assignQuestionnaireToPatient,
+        getPendingAssignmentsForPatient,
+        getQuestionnaireById,
         addClinicResource,
         computeDiffsForSubmission,
         exportFhirJsonForSubmission,

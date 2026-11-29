@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -17,43 +17,67 @@ import {
   PortalHeader,
 } from '../../components/PortalChrome';
 import { useAppState } from '../../context/AppStateContext';
-import { checkAnswersHaveUrgentFlag } from '../../native/NativePCMaternalCore';
+import {
+  evaluateQuestionnaireUrgentFlags,
+  getInitialAnswersForQuestionnaire,
+  isQuestionVisible,
+  pruneHiddenAnswers,
+} from '../../services/questionnaireParser';
 import type { RootStackParamList } from '../../navigation/types';
 import { COLORS, RADII, SHADOWS } from '../../theme/tokens';
-import type { AnswerMap } from '../../types/models';
+import type { AnswerMap, AnswerValue, QuestionItem } from '../../types/models';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'FullCheckIn'>;
 
-export const FullCheckInScreen: React.FC<Props> = ({ navigation }) => {
+export const FullCheckInScreen: React.FC<Props> = ({ navigation, route }) => {
   const {
     activePatient,
     questionnaire,
+    getQuestionnaireById,
     submitCheckIn,
     setAuthPortal,
     showToast,
   } = useAppState();
 
-  const [answers, setAnswers] = useState<AnswerMap>({
-    painScore: 6,
-    incisionConcern: false,
-    bleedingIncrease: false,
-    persistentHeadache: true,
-    visionChanges: false,
-    chestPainBreathing: false,
-    heavyBleedingPad: false,
-    moodScore: 2,
-    feedingConcern: false,
-  });
-  const [comment, setComment] = useState(
-    'The pain has been getting worse over the last two days, especially when I stand up, and I have had a mild headache since yesterday.'
+  const activeForm = route.params?.questionnaireId
+    ? getQuestionnaireById(route.params.questionnaireId)
+    : questionnaire;
+  const assignmentId = route.params?.assignmentId;
+
+  const [answers, setAnswers] = useState<AnswerMap>(() =>
+    getInitialAnswersForQuestionnaire(activeForm)
   );
+  const [comment, setComment] = useState('');
   const [callRequested, setCallRequested] = useState(false);
   const [showEmergencyModal, setShowEmergencyModal] = useState(false);
 
-  const hasUrgentRedFlag = useMemo(
-    () => checkAnswersHaveUrgentFlag(answers, questionnaire),
-    [answers, questionnaire]
+  useEffect(() => {
+    setAnswers(getInitialAnswersForQuestionnaire(activeForm));
+  }, [activeForm.id]);
+
+  const updateAnswer = (questionId: string, nextValue: AnswerValue) => {
+    setAnswers((prev) =>
+      pruneHiddenAnswers(activeForm, { ...prev, [questionId]: nextValue })
+    );
+  };
+
+  const toggleMultiChoice = (questionId: string, optionValue: string) => {
+    setAnswers((prev) => {
+      const current = Array.isArray(prev[questionId])
+        ? (prev[questionId] as string[])
+        : [];
+      const next = current.includes(optionValue)
+        ? current.filter((v) => v !== optionValue)
+        : [...current, optionValue];
+      return pruneHiddenAnswers(activeForm, { ...prev, [questionId]: next });
+    });
+  };
+
+  const urgentEval = useMemo(
+    () => evaluateQuestionnaireUrgentFlags(answers, activeForm),
+    [answers, activeForm]
   );
+  const hasUrgentRedFlag = urgentEval.hasUrgent;
 
   const handleSubmit = async () => {
     if (hasUrgentRedFlag) {
@@ -61,28 +85,74 @@ export const FullCheckInScreen: React.FC<Props> = ({ navigation }) => {
       return;
     }
 
+    const visibleAnswers = pruneHiddenAnswers(activeForm, answers);
     const autoTags: string[] = [];
-    if (
-      Number(answers.painScore ?? 0) >= 4 ||
-      answers.incisionConcern ||
-      answers.bleedingIncrease
-    ) {
-      autoTags.push('Physical & Pain');
+
+    if (activeForm.isDefault) {
+      if (
+        Number(visibleAnswers.painScore ?? 0) >= 4 ||
+        visibleAnswers.stitchesPain ||
+        visibleAnswers.stitchesSwollen ||
+        visibleAnswers.stitchesHot ||
+        visibleAnswers.stitchesRedness ||
+        visibleAnswers.stitchesPus ||
+        visibleAnswers.stitchesSmell ||
+        visibleAnswers.abnormalDischargePus ||
+        visibleAnswers.foulSmell ||
+        visibleAnswers.bleedingIncrease ||
+        visibleAnswers.feverChills
+      ) {
+        autoTags.push('Physical & Pain');
+      }
+      if (
+        visibleAnswers.breastPain ||
+        visibleAnswers.breastRedWarm ||
+        visibleAnswers.breastHardLump ||
+        visibleAnswers.breastFluLike ||
+        visibleAnswers.nippleCracked ||
+        visibleAnswers.breastPusDischarge
+      ) {
+        autoTags.push('Breastfeeding & Mastitis');
+      }
+      if (visibleAnswers.persistentHeadache || visibleAnswers.upperAbdominalPain) {
+        autoTags.push('Headache / BP');
+      }
+      if (
+        (visibleAnswers.sleepPattern &&
+          visibleAnswers.sleepPattern !== 'resting_when_baby_sleeps') ||
+        (visibleAnswers.eatingPattern &&
+          visibleAnswers.eatingPattern !== 'regular_meals') ||
+        (visibleAnswers.drinkingPattern &&
+          visibleAnswers.drinkingPattern !== 'plenty_of_fluids')
+      ) {
+        autoTags.push('Sleep & Nutrition');
+      }
+      if (
+        Number(visibleAnswers.moodScore ?? 5) <= 3 ||
+        (visibleAnswers.moodPattern &&
+          visibleAnswers.moodPattern !== 'steady_supported')
+      ) {
+        autoTags.push('Mood & Safety');
+      }
+    } else {
+      autoTags.push(activeForm.title);
     }
-    if (answers.persistentHeadache) autoTags.push('Headache / BP');
-    if (Number(answers.moodScore ?? 5) <= 3) autoTags.push('Mood & Rest');
-    if (answers.feedingConcern) autoTags.push('Feeding');
 
     await submitCheckIn({
       submissionType: 'Scheduled Check-In',
-      checkpointLabel: `Day ${activePatient.postpartumDay} Check-In`,
+      checkpointLabel: activeForm.isDefault
+        ? `Day ${activePatient.postpartumDay} Check-In`
+        : `Day ${activePatient.postpartumDay} • ${activeForm.title}`,
       selectedTags: autoTags,
-      answers,
-      verbatimComment: comment.trim() || 'Completed scheduled recovery check-in.',
+      answers: visibleAnswers,
+      verbatimComment:
+        comment.trim() || `Completed ${activeForm.title}.`,
       patientCallRequested: callRequested,
+      questionnaireId: activeForm.id,
+      assignmentId,
     });
 
-    showToast(`Day ${activePatient.postpartumDay} check-in submitted to your care team.`);
+    showToast(`${activeForm.title} submitted to your care team.`);
     navigation.navigate('PatientHome');
   };
 
@@ -123,107 +193,198 @@ export const FullCheckInScreen: React.FC<Props> = ({ navigation }) => {
             <View style={styles.flexOne}>
               <View style={styles.dayBadge}>
                 <Text style={styles.dayBadgeText}>
-                  POSTPARTUM DAY {activePatient.postpartumDay} CHECK-IN
+                  {activeForm.isDefault
+                    ? `POSTPARTUM DAY ${activePatient.postpartumDay} CHECK-IN`
+                    : `CLINICIAN-ASSIGNED QUESTIONNAIRE • DAY ${activePatient.postpartumDay}`}
                 </Text>
               </View>
-              <Text style={styles.title}>Recovery Check-In Questionnaire</Text>
-              <Text style={styles.clinicName}>{activePatient.clinicName}</Text>
+              <Text style={styles.title}>{activeForm.title}</Text>
+              <Text style={styles.clinicName}>
+                {activePatient.clinicName}
+                {activeForm.description ? ` • ${activeForm.description}` : ''}
+              </Text>
             </View>
             <PCMaternalLogo size={50} />
           </View>
 
-          {questionnaire.sections.map((sec) => (
-            <View key={sec.id} style={styles.sectionCard}>
-              <Text style={styles.sectionTitle}>{sec.title}</Text>
-              <View style={styles.questionsList}>
-                {sec.questions.map((q) => {
-                  const val = answers[q.id];
-                  const isUrgentSelected = Boolean(q.urgent && val === true);
+          {activeForm.sections.map((sec) => {
+            const visibleQuestions = sec.questions.filter((q) =>
+              isQuestionVisible(q, answers)
+            );
+            if (visibleQuestions.length === 0) return null;
 
-                  return (
-                    <View
-                      key={q.id}
-                      style={[
-                        styles.questionBox,
-                        isUrgentSelected && styles.questionBoxUrgent,
-                      ]}
-                    >
-                      <View style={styles.questionRow}>
-                        <Text style={styles.questionLabel}>{q.label}</Text>
-                        {q.type === 'boolean' && (
-                          <View style={styles.boolGroup}>
-                            <TouchableOpacity
-                              onPress={() => setAnswers({ ...answers, [q.id]: false })}
-                              style={[
-                                styles.boolBtn,
-                                val === false && styles.boolBtnNoActive,
-                              ]}
-                            >
-                              <Text
+            return (
+              <View key={sec.id} style={styles.sectionCard}>
+                <Text style={styles.sectionTitle}>{sec.title}</Text>
+                <View style={styles.questionsList}>
+                  {visibleQuestions.map((q: QuestionItem) => {
+                    const val = answers[q.id];
+                    const isFollowUp = Boolean(q.enableWhen && q.enableWhen.length > 0);
+                    const isUrgentSelected = urgentEval.triggeredQuestionIds.includes(q.id);
+                    const isMentalHealthUrgent =
+                      isUrgentSelected && q.urgentCategory === 'mental_health';
+
+                    return (
+                      <View
+                        key={q.id}
+                        style={[
+                          styles.questionBox,
+                          isFollowUp && styles.questionBoxFollowUp,
+                          isUrgentSelected && styles.questionBoxUrgent,
+                        ]}
+                      >
+                        <View style={styles.questionRow}>
+                          <Text style={styles.questionLabel}>{q.label}</Text>
+                          {q.type === 'boolean' && (
+                            <View style={styles.boolGroup}>
+                              <TouchableOpacity
+                                onPress={() => updateAnswer(q.id, false)}
                                 style={[
-                                  styles.boolBtnText,
-                                  val === false && styles.boolBtnTextActive,
+                                  styles.boolBtn,
+                                  val === false && styles.boolBtnNoActive,
                                 ]}
                               >
-                                No
-                              </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              onPress={() => setAnswers({ ...answers, [q.id]: true })}
-                              style={[
-                                styles.boolBtn,
-                                val === true && styles.boolBtnYesActive,
-                              ]}
-                            >
-                              <Text
+                                <Text
+                                  style={[
+                                    styles.boolBtnText,
+                                    val === false && styles.boolBtnTextActive,
+                                  ]}
+                                >
+                                  No
+                                </Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                onPress={() => updateAnswer(q.id, true)}
                                 style={[
-                                  styles.boolBtnText,
-                                  val === true && styles.boolBtnTextActive,
+                                  styles.boolBtn,
+                                  val === true && styles.boolBtnYesActive,
                                 ]}
                               >
-                                Yes
-                              </Text>
-                            </TouchableOpacity>
+                                <Text
+                                  style={[
+                                    styles.boolBtnText,
+                                    val === true && styles.boolBtnTextActive,
+                                  ]}
+                                >
+                                  Yes
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
+                          )}
+                        </View>
+
+                        {Boolean(q.helperText) && !isUrgentSelected && (
+                          <Text style={styles.helperText}>{q.helperText}</Text>
+                        )}
+
+                        {isUrgentSelected && (
+                          <View style={styles.urgentInlineNote}>
+                            <Text style={styles.urgentInlineText}>
+                              {isMentalHealthUrgent ? (
+                                <>
+                                  You are not alone — support is available right now. Please call{' '}
+                                  <Text style={styles.bold}>911</Text>, call or text{' '}
+                                  <Text style={styles.bold}>9-8-8</Text> (Suicide Crisis Helpline),
+                                  or call <Text style={styles.bold}>811</Text> (Health811), as this
+                                  portal is not monitored 24/7.
+                                </>
+                              ) : (
+                                <>
+                                  If you are experiencing this right now, it is safest to get checked
+                                  in person today (call <Text style={styles.bold}>911</Text> or visit
+                                  urgent care), as this portal is not monitored 24/7.
+                                </>
+                              )}
+                            </Text>
+                          </View>
+                        )}
+
+                        {q.type === 'scale' && (
+                          <View style={styles.sliderRow}>
+                            <Slider
+                              style={styles.slider}
+                              minimumValue={q.min ?? 0}
+                              maximumValue={q.max ?? 10}
+                              step={1}
+                              value={Number(val ?? q.min ?? 0)}
+                              onValueChange={(next) =>
+                                updateAnswer(q.id, Math.round(next))
+                              }
+                              minimumTrackTintColor={COLORS.primary}
+                              maximumTrackTintColor={COLORS.inputBorder}
+                              thumbTintColor={COLORS.primary}
+                            />
+                            <Text style={styles.sliderVal}>
+                              {Number(val ?? q.min ?? 0)}/{q.max ?? 10}
+                            </Text>
+                          </View>
+                        )}
+
+                        {q.type === 'choice' && q.options && (
+                          <View style={styles.choiceGroup}>
+                            {q.options.map((opt) => {
+                              const selected = val === opt.value;
+                              return (
+                                <TouchableOpacity
+                                  key={opt.value}
+                                  onPress={() => updateAnswer(q.id, opt.value)}
+                                  style={[
+                                    styles.choiceChip,
+                                    selected && styles.choiceChipActive,
+                                    selected && opt.urgent && styles.choiceChipUrgent,
+                                  ]}
+                                  activeOpacity={0.8}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.choiceChipText,
+                                      selected && styles.choiceChipTextActive,
+                                    ]}
+                                  >
+                                    {opt.label}
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </View>
+                        )}
+
+                        {q.type === 'multi_select' && q.options && (
+                          <View style={styles.choiceGroup}>
+                            {q.options.map((opt) => {
+                              const selectedList = Array.isArray(val) ? val : [];
+                              const selected = selectedList.includes(opt.value);
+                              return (
+                                <TouchableOpacity
+                                  key={opt.value}
+                                  onPress={() => toggleMultiChoice(q.id, opt.value)}
+                                  style={[
+                                    styles.choiceChip,
+                                    selected && styles.choiceChipActive,
+                                  ]}
+                                  activeOpacity={0.8}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.choiceChipText,
+                                      selected && styles.choiceChipTextActive,
+                                    ]}
+                                  >
+                                    {selected ? '✓ ' : '+ '}
+                                    {opt.label}
+                                  </Text>
+                                </TouchableOpacity>
+                              );
+                            })}
                           </View>
                         )}
                       </View>
-
-                      {isUrgentSelected && (
-                        <View style={styles.urgentInlineNote}>
-                          <Text style={styles.urgentInlineText}>
-                            If you are experiencing this right now, it is safest to get checked
-                            in person today (call <Text style={styles.bold}>911</Text> or visit
-                            urgent care), as this portal is not monitored 24/7.
-                          </Text>
-                        </View>
-                      )}
-
-                      {q.type === 'scale' && (
-                        <View style={styles.sliderRow}>
-                          <Slider
-                            style={styles.slider}
-                            minimumValue={q.min ?? 0}
-                            maximumValue={q.max ?? 10}
-                            step={1}
-                            value={Number(val ?? q.min ?? 0)}
-                            onValueChange={(next) =>
-                              setAnswers({ ...answers, [q.id]: Math.round(next) })
-                            }
-                            minimumTrackTintColor={COLORS.primary}
-                            maximumTrackTintColor={COLORS.inputBorder}
-                            thumbTintColor={COLORS.primary}
-                          />
-                          <Text style={styles.sliderVal}>
-                            {Number(val ?? q.min ?? 0)}/{q.max ?? 10}
-                          </Text>
-                        </View>
-                      )}
-                    </View>
-                  );
-                })}
+                    );
+                  })}
+                </View>
               </View>
-            </View>
-          ))}
+            );
+          })}
 
           {/* Free-text Verbatim Comment */}
           <View style={styles.sectionCard}>
@@ -365,9 +526,52 @@ const styles = StyleSheet.create({
     borderRadius: RADII.panel,
     padding: 14,
   },
+  questionBoxFollowUp: {
+    marginLeft: 18,
+    backgroundColor: '#ffffff',
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.secondary,
+  },
   questionBoxUrgent: {
     backgroundColor: COLORS.amberBg,
     borderColor: COLORS.amberBorder,
+  },
+  helperText: {
+    fontSize: 11,
+    color: COLORS.textMuted,
+    marginTop: 6,
+    lineHeight: 16,
+  },
+  choiceGroup: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 10,
+  },
+  choiceChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: RADII.input,
+    borderWidth: 1,
+    borderColor: COLORS.inputBorder,
+    backgroundColor: COLORS.cardBg,
+  },
+  choiceChipActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  choiceChipUrgent: {
+    backgroundColor: COLORS.amberButton,
+    borderColor: COLORS.amberButton,
+  },
+  choiceChipText: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.primary,
+  },
+  choiceChipTextActive: {
+    color: '#ffffff',
+    fontWeight: '600',
   },
   questionRow: {
     flexDirection: 'row',

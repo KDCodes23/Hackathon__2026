@@ -34,6 +34,8 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
     patients,
     setActivePatientId,
     questionnaire,
+    getQuestionnaireById,
+    getPendingAssignmentsForPatient,
     resources,
     responses,
     submitCheckIn,
@@ -41,6 +43,11 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
     setAuthPortal,
     showToast,
   } = useAppState();
+
+  const pendingAssignments = useMemo(
+    () => getPendingAssignmentsForPatient(activePatient.id),
+    [getPendingAssignmentsForPatient, activePatient.id]
+  );
 
   const [quickConcernText, setQuickConcernText] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
@@ -230,6 +237,39 @@ export const PatientHomeScreen: React.FC<Props> = ({ navigation }) => {
                 </TouchableOpacity>
               </View>
             )}
+
+            {/* Clinician-Assigned Questionnaires (e.g., EPDS or Custom Forms) */}
+            {pendingAssignments.map((assign) => {
+              const assignedForm = getQuestionnaireById(assign.questionnaireId);
+              return (
+                <View key={assign.id} style={styles.pingBanner}>
+                  <View style={styles.pingLeft}>
+                    <View style={styles.pingDot} />
+                    <View style={styles.flexOne}>
+                      <Text style={styles.pingEyebrow}>
+                        ASSIGNED BY {assign.assignedBy.toUpperCase()}
+                      </Text>
+                      <Text style={styles.pingMsg}>{assignedForm.title}</Text>
+                      {Boolean(assign.note) && (
+                        <Text style={styles.clinicSub}>{assign.note}</Text>
+                      )}
+                    </View>
+                  </View>
+                  <TouchableOpacity
+                    style={styles.pingBtn}
+                    onPress={() =>
+                      navigation.navigate('FullCheckIn', {
+                        questionnaireId: assignedForm.id,
+                        assignmentId: assign.id,
+                      })
+                    }
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.pingBtnText}>Start Form →</Text>
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
 
             {/* Share a New Concern Anytime Composer */}
             <View style={styles.card}>

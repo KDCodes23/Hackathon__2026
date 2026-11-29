@@ -3,15 +3,27 @@ import {
   PCMaternalCoreBridge,
 } from '../native/NativePCMaternalCore';
 import type {
+  AnswerMap,
+  BloodType,
   ClinicResource,
   ClinicianAction,
   DeliveryType,
+  FormAssignment,
+  FormAssignmentStatus,
+  PatientClinicalProfileFields,
   PatientProfile,
+  PatientProfileSnapshot,
   QuestionnaireTemplate,
   ReviewStatus,
   SubmissionRecordModel,
 } from '../types/models';
+import {
+  parseFhirQuestionnaireResource,
+  serializeQuestionnaireToFhir,
+} from './questionnaireParser';
 import { isSupabaseConfigured, supabase, SUPABASE_URL } from './supabaseClient';
+
+const FALLBACK_CLINIC_ID = '11111111-1111-1111-1111-111111111111';
 
 async function getAuthHeaders(): Promise<Record<string, string>> {
   if (!supabase) return {};
@@ -54,24 +66,43 @@ function parseFhirPatient(resource: any): PatientProfile {
     (resource?.extension ?? []).find((e: any) => String(e.url).endsWith(suffix));
   const fullName = resource?.name?.[0]?.text ?? 'Patient';
   const deliveryDate = getExt('delivery-date')?.valueDate ?? '2026-11-15';
+  const babyDob = getExt('baby-dob')?.valueDate ?? deliveryDate;
   const deliveryType = (getExt('delivery-type')?.valueString ?? 'Vaginal Delivery') as DeliveryType;
   const clinicRef = String(resource?.managingOrganization?.reference ?? '').replace(
     'Organization/',
     ''
   );
 
+  let allergies: string[] = [];
+  const allergiesRaw = getExt('allergies')?.valueString;
+  if (allergiesRaw) {
+    try {
+      const parsed = JSON.parse(allergiesRaw);
+      if (Array.isArray(parsed)) allergies = parsed.map(String);
+    } catch {
+      allergies = [];
+    }
+  }
+
   return {
     id: resource.id,
-    clinicId: clinicRef || '11111111-1111-1111-1111-111111111111',
+    clinicId: clinicRef || FALLBACK_CLINIC_ID,
     clinicName: resource?.managingOrganization?.display ?? 'Grand River Postpartum Clinic',
     email: '',
     firstName: fullName.split(/\s+/)[0] || fullName,
     fullName,
     dob: resource?.birthDate ?? '',
+    babyDob,
     deliveryDate,
     postpartumDay: calcPostpartumDay(deliveryDate),
     deliveryType,
     phone: resource?.telecom?.[0]?.value ?? '',
+    allergies,
+    bloodType: (getExt('blood-type')?.valueString ?? 'Unknown') as BloodType,
+    currentMedications: getExt('current-medications')?.valueString ?? '',
+    healthConditions: getExt('health-conditions')?.valueString ?? '',
+    mentalHealthHistory: getExt('mental-health-history')?.valueString ?? '',
+    familyHistory: getExt('family-history')?.valueString ?? '',
     phipaConsent: Boolean(getExt('phipa-consent')?.valueBoolean ?? true),
     pingActive: Boolean(getExt('ping-active')?.valueBoolean ?? false),
     pingMessage: getExt('ping-message')?.valueString ?? '',
@@ -79,39 +110,7 @@ function parseFhirPatient(resource: any): PatientProfile {
 }
 
 function parseFhirQuestionnaire(resource: any): QuestionnaireTemplate {
-  const clinicId = String(resource?.publisher ?? '').replace('Organization/', '');
-  return {
-    id: resource.id,
-    clinicId: clinicId || '11111111-1111-1111-1111-111111111111',
-    title: resource.title ?? 'Postpartum Recovery Check-In',
-    version: resource.version ?? '1.0',
-    sections: (resource.item ?? []).map((sec: any) => {
-      const tagExt = (sec.extension ?? []).find((e: any) => String(e.url).endsWith('tag-label'));
-      return {
-        id: sec.linkId,
-        title: sec.text,
-        tagLabel: tagExt?.valueString ?? sec.text,
-        questions: (sec.item ?? []).map((q: any) => {
-          const urgent = Boolean(
-            (q.extension ?? []).find((e: any) => String(e.url).endsWith('urgent-warning'))
-              ?.valueBoolean
-          );
-          const min = (q.extension ?? []).find((e: any) => String(e.url).endsWith('minValue'))
-            ?.valueInteger;
-          const max = (q.extension ?? []).find((e: any) => String(e.url).endsWith('maxValue'))
-            ?.valueInteger;
-          const isScale = q.type === 'integer';
-          return {
-            id: q.linkId,
-            label: q.text,
-            type: isScale ? 'scale' : 'boolean',
-            ...(urgent ? { urgent: true } : {}),
-            ...(isScale ? { min: min ?? 0, max: max ?? 10 } : {}),
-          };
-        }),
-      };
-    }),
-  };
+  return parseFhirQuestionnaireResource(resource, FALLBACK_CLINIC_ID);
 }
 
 function parseFhirQuestionnaireResponse(resource: any): SubmissionRecordModel {
@@ -121,7 +120,7 @@ function parseFhirQuestionnaireResponse(resource: any): SubmissionRecordModel {
   const patientId = String(resource?.subject?.reference ?? '').replace('Patient/', '');
   const questionnaireId = String(resource?.questionnaire ?? '').replace('Questionnaire/', '');
 
-  const answers: Record<string, number | boolean> = {};
+  const answers: AnswerMap = {};
   let verbatimComment = '';
 
   const walk = (items: any[]) => {
@@ -131,9 +130,19 @@ function parseFhirQuestionnaireResponse(resource: any): SubmissionRecordModel {
       } else if (Array.isArray(item.item)) {
         walk(item.item);
       } else if (Array.isArray(item.answer) && item.answer.length > 0) {
-        const a = item.answer[0];
-        if (typeof a.valueBoolean === 'boolean') answers[item.linkId] = a.valueBoolean;
-        else if (typeof a.valueInteger === 'number') answers[item.linkId] = a.valueInteger;
+        if (item.answer.length > 1) {
+          answers[item.linkId] = item.answer
+            .map((a: any) => a?.valueString ?? a?.valueCoding?.code)
+            .filter((v: unknown): v is string => typeof v === 'string');
+        } else {
+          const a = item.answer[0];
+          if (typeof a.valueBoolean === 'boolean') answers[item.linkId] = a.valueBoolean;
+          else if (typeof a.valueInteger === 'number') answers[item.linkId] = a.valueInteger;
+          else if (typeof a.valueString === 'string') answers[item.linkId] = a.valueString;
+          else if (typeof a?.valueCoding?.code === 'string') {
+            answers[item.linkId] = a.valueCoding.code;
+          }
+        }
       }
     }
   };
@@ -141,6 +150,8 @@ function parseFhirQuestionnaireResponse(resource: any): SubmissionRecordModel {
 
   let selectedTags: string[] = [];
   let clinicianActions: ClinicianAction[] = [];
+  let patientProfileSnapshot: PatientProfileSnapshot | undefined;
+
   try {
     selectedTags = JSON.parse(getExt('selected-tags')?.valueString ?? '[]');
   } catch {
@@ -151,11 +162,26 @@ function parseFhirQuestionnaireResponse(resource: any): SubmissionRecordModel {
   } catch {
     clinicianActions = [];
   }
+  const snapshotStr = getExt('patient-profile-snapshot')?.valueString;
+  if (snapshotStr) {
+    try {
+      const parsed = JSON.parse(snapshotStr);
+      if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
+        patientProfileSnapshot = parsed as PatientProfileSnapshot;
+      }
+    } catch {
+      patientProfileSnapshot = undefined;
+    }
+  }
+
+  const scoreExt = getExt('computed-score')?.valueInteger;
 
   return {
     id: resource.id,
     patientId,
     questionnaireId,
+    questionnaireTitle:
+      getExt('questionnaire-title')?.valueString ?? 'Postpartum Recovery Check-In',
     submissionType: getExt('submission-type')?.valueString ?? 'Scheduled Check-In',
     checkpointLabel: getExt('checkpoint-label')?.valueString ?? 'Check-In',
     authored: resource.authored,
@@ -164,8 +190,39 @@ function parseFhirQuestionnaireResponse(resource: any): SubmissionRecordModel {
     answers,
     verbatimComment,
     patientCallRequested: Boolean(getExt('patient-call-requested')?.valueBoolean),
+    patientProfileSnapshot,
+    computedScore: typeof scoreExt === 'number' ? scoreExt : null,
     integrityHash: getExt('integrity-sha256')?.valueString ?? '',
     clinicianActions,
+  };
+}
+
+function parseFhirTaskToAssignment(resource: any): FormAssignment {
+  const clinicId =
+    String(resource?.owner?.reference ?? '').replace('Organization/', '') || FALLBACK_CLINIC_ID;
+  const patientRef = String(resource?.for?.reference ?? '');
+  const patientId = patientRef ? patientRef.replace('Patient/', '') : null;
+  const questionnaireId = String(resource?.focus?.reference ?? '').replace('Questionnaire/', '');
+  const completedRef = String(resource?.output?.[0]?.valueReference?.reference ?? '');
+  const status: FormAssignmentStatus =
+    resource?.status === 'completed'
+      ? 'completed'
+      : resource?.status === 'cancelled'
+      ? 'dismissed'
+      : 'pending';
+
+  return {
+    id: resource.id,
+    clinicId,
+    patientId,
+    questionnaireId,
+    assignedBy: resource?.requester?.display ?? 'Sarah Jenkins, RN',
+    note: resource?.description ?? '',
+    status,
+    assignedAt: resource?.authoredOn ?? new Date().toISOString(),
+    ...(completedRef
+      ? { completedResponseId: completedRef.replace('QuestionnaireResponse/', '') }
+      : {}),
   };
 }
 
@@ -173,12 +230,62 @@ function parseFhirDocumentReference(resource: any): ClinicResource {
   const clinicId = String(resource?.custodian?.reference ?? '').replace('Organization/', '');
   return {
     id: resource.id,
-    clinicId: clinicId || '11111111-1111-1111-1111-111111111111',
+    clinicId: clinicId || FALLBACK_CLINIC_ID,
     category: resource?.category?.[0]?.text ?? 'General Postpartum Support',
     title: resource?.content?.[0]?.attachment?.title ?? 'Resource',
     summary: resource?.description ?? '',
     url: resource?.content?.[0]?.attachment?.url ?? 'https://www.canada.ca',
   };
+}
+
+function buildClinicalProfileExtensions(
+  fields?: Partial<PatientClinicalProfileFields>
+): Array<Record<string, unknown>> {
+  if (!fields) return [];
+  const exts: Array<Record<string, unknown>> = [];
+  if (fields.babyDob) {
+    exts.push({
+      url: 'https://pcmaternal.ca/fhir/StructureDefinition/baby-dob',
+      valueDate: fields.babyDob,
+    });
+  }
+  if (fields.allergies) {
+    exts.push({
+      url: 'https://pcmaternal.ca/fhir/StructureDefinition/allergies',
+      valueString: JSON.stringify(fields.allergies),
+    });
+  }
+  if (fields.bloodType) {
+    exts.push({
+      url: 'https://pcmaternal.ca/fhir/StructureDefinition/blood-type',
+      valueString: fields.bloodType,
+    });
+  }
+  if (fields.currentMedications !== undefined) {
+    exts.push({
+      url: 'https://pcmaternal.ca/fhir/StructureDefinition/current-medications',
+      valueString: fields.currentMedications,
+    });
+  }
+  if (fields.healthConditions !== undefined) {
+    exts.push({
+      url: 'https://pcmaternal.ca/fhir/StructureDefinition/health-conditions',
+      valueString: fields.healthConditions,
+    });
+  }
+  if (fields.mentalHealthHistory !== undefined) {
+    exts.push({
+      url: 'https://pcmaternal.ca/fhir/StructureDefinition/mental-health-history',
+      valueString: fields.mentalHealthHistory,
+    });
+  }
+  if (fields.familyHistory !== undefined) {
+    exts.push({
+      url: 'https://pcmaternal.ca/fhir/StructureDefinition/family-history',
+      valueString: fields.familyHistory,
+    });
+  }
+  return exts;
 }
 
 export const fhirApi = {
@@ -191,15 +298,17 @@ export const fhirApi = {
     return (bundle.entry ?? []).map((e: any) => parseFhirPatient(e.resource));
   },
 
-  async registerPatient(input: {
-    fullName: string;
-    dob?: string;
-    deliveryDate: string;
-    deliveryType: DeliveryType;
-    phone: string;
-    phipaConsent: boolean;
-    clinicId: string;
-  }): Promise<PatientProfile> {
+  async registerPatient(
+    input: {
+      fullName: string;
+      dob?: string;
+      deliveryDate: string;
+      deliveryType: DeliveryType;
+      phone: string;
+      phipaConsent: boolean;
+      clinicId: string;
+    } & Partial<PatientClinicalProfileFields>
+  ): Promise<PatientProfile> {
     const parts = input.fullName.trim().split(/\s+/);
     const family = parts.length > 1 ? parts[parts.length - 1] : parts[0];
     const given = parts.slice(0, -1);
@@ -230,6 +339,7 @@ export const fhirApi = {
           url: 'https://pcmaternal.ca/fhir/StructureDefinition/phipa-consent',
           valueBoolean: input.phipaConsent,
         },
+        ...buildClinicalProfileExtensions(input),
       ],
     };
 
@@ -240,6 +350,46 @@ export const fhirApi = {
     return parseFhirPatient(created);
   },
 
+  async updatePatientProfile(
+    patientId: string,
+    updates: Partial<PatientClinicalProfileFields> & {
+      dob?: string;
+      deliveryDate?: string;
+      deliveryType?: DeliveryType;
+    }
+  ): Promise<PatientProfile> {
+    const payload = {
+      resourceType: 'Patient',
+      id: patientId,
+      ...(updates.dob ? { birthDate: updates.dob } : {}),
+      extension: [
+        ...(updates.deliveryDate
+          ? [
+              {
+                url: 'https://pcmaternal.ca/fhir/StructureDefinition/delivery-date',
+                valueDate: updates.deliveryDate,
+              },
+            ]
+          : []),
+        ...(updates.deliveryType
+          ? [
+              {
+                url: 'https://pcmaternal.ca/fhir/StructureDefinition/delivery-type',
+                valueString: updates.deliveryType,
+              },
+            ]
+          : []),
+        ...buildClinicalProfileExtensions(updates),
+      ],
+    };
+
+    const updated = await fhirFetch(`/Patient/${encodeURIComponent(patientId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    return parseFhirPatient(updated);
+  },
+
   async invitePatientCheckIn(patientId: string, message: string): Promise<PatientProfile> {
     const updated = await fhirFetch(`/Patient/${encodeURIComponent(patientId)}/ping`, {
       method: 'POST',
@@ -248,53 +398,61 @@ export const fhirApi = {
     return parseFhirPatient(updated);
   },
 
-  async fetchActiveQuestionnaire(clinicId: string): Promise<QuestionnaireTemplate | null> {
+  async fetchQuestionnaires(clinicId: string): Promise<QuestionnaireTemplate[]> {
     const bundle = await fhirFetch(`/Questionnaire?clinic=${encodeURIComponent(clinicId)}`);
-    const first = bundle.entry?.[0]?.resource;
-    return first ? parseFhirQuestionnaire(first) : null;
+    return (bundle.entry ?? []).map((e: any) => parseFhirQuestionnaire(e.resource));
+  },
+
+  async fetchActiveQuestionnaire(clinicId: string): Promise<QuestionnaireTemplate | null> {
+    const all = await this.fetchQuestionnaires(clinicId);
+    return all.find((q) => q.isDefault) ?? all[0] ?? null;
+  },
+
+  async createQuestionnaire(template: QuestionnaireTemplate): Promise<QuestionnaireTemplate> {
+    const fhirPayload = serializeQuestionnaireToFhir(template);
+    const created = await fhirFetch('/Questionnaire', {
+      method: 'POST',
+      body: JSON.stringify(fhirPayload),
+    });
+    return parseFhirQuestionnaire(created);
   },
 
   async updateQuestionnaire(template: QuestionnaireTemplate): Promise<QuestionnaireTemplate> {
-    const fhirPayload = {
-      resourceType: 'Questionnaire',
-      id: template.id,
-      status: 'active',
-      title: template.title,
-      version: template.version,
-      item: template.sections.map((sec) => ({
-        linkId: sec.id,
-        text: sec.title,
-        type: 'group',
-        extension: [
-          {
-            url: 'https://pcmaternal.ca/fhir/StructureDefinition/tag-label',
-            valueString: sec.tagLabel,
-          },
-        ],
-        item: sec.questions.map((q) => ({
-          linkId: q.id,
-          text: q.label,
-          type: q.type === 'scale' ? 'integer' : 'boolean',
-          extension: [
-            ...(q.urgent
-              ? [{ url: 'https://pcmaternal.ca/fhir/StructureDefinition/urgent-warning', valueBoolean: true }]
-              : []),
-            ...(q.type === 'scale'
-              ? [
-                  { url: 'http://hl7.org/fhir/StructureDefinition/minValue', valueInteger: q.min ?? 0 },
-                  { url: 'http://hl7.org/fhir/StructureDefinition/maxValue', valueInteger: q.max ?? 10 },
-                ]
-              : []),
-          ],
-        })),
-      })),
-    };
-
+    const fhirPayload = serializeQuestionnaireToFhir(template);
     const updated = await fhirFetch(`/Questionnaire/${encodeURIComponent(template.id)}`, {
       method: 'PUT',
       body: JSON.stringify(fhirPayload),
     });
     return parseFhirQuestionnaire(updated);
+  },
+
+  async fetchFormAssignments(patientId?: string): Promise<FormAssignment[]> {
+    const query = patientId ? `?patient=${encodeURIComponent(patientId)}` : '';
+    const bundle = await fhirFetch(`/Task${query}`);
+    return (bundle.entry ?? []).map((e: any) => parseFhirTaskToAssignment(e.resource));
+  },
+
+  async assignForm(params: {
+    clinicId: string;
+    questionnaireId: string;
+    patientId: string | null;
+    note?: string;
+  }): Promise<FormAssignment> {
+    const payload = {
+      resourceType: 'Task',
+      status: 'requested',
+      intent: 'order',
+      focus: { reference: `Questionnaire/${params.questionnaireId}` },
+      ...(params.patientId ? { for: { reference: `Patient/${params.patientId}` } } : {}),
+      owner: { reference: `Organization/${params.clinicId}` },
+      description: params.note ?? '',
+    };
+
+    const created = await fhirFetch('/Task', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return parseFhirTaskToAssignment(created);
   },
 
   async fetchQuestionnaireResponses(patientId?: string): Promise<SubmissionRecordModel[]> {

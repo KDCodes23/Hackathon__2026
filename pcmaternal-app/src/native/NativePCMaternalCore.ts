@@ -1,9 +1,17 @@
 import { TurboModule, TurboModuleRegistry } from 'react-native';
+import {
+  evaluateQuestionnaireUrgentFlags,
+  isQuestionVisible,
+  pruneHiddenAnswers,
+} from '../services/questionnaireParser';
 import type {
   AnswerMap,
   DiffItem,
   QuestionnaireTemplate,
+  QuestionType,
   SubmissionRecordModel,
+  UrgentCategory,
+  UrgentEvaluationResult,
 } from '../types/models';
 
 export interface NativeQuestionAnswer {
@@ -15,15 +23,25 @@ export interface NativeQuestionAnswer {
   scaleValue: number;
   scaleMax: number;
   boolValue: boolean;
+  answerType: QuestionType;
+  stringValue: string;
+  stringLabel: string;
+  multiValues: string[];
+  urgentCategory: UrgentCategory | 'none';
+  isUrgentOptionSelected: boolean;
 }
 
 export interface NativeSubmissionRecord {
   responseId: string;
   patientId: string;
+  questionnaireId: string;
+  questionnaireTitle: string;
   checkpointLabel: string;
   authoredIso8601: string;
   verbatimComment: string;
   patientCallRequested: boolean;
+  patientProfileSnapshotJson: string;
+  computedScore: number; // -1 if non-scored
   answers: NativeQuestionAnswer[];
 }
 
@@ -150,21 +168,136 @@ function sha256HexSync(input: string): string {
     .join('');
 }
 
+function booleanNewDiffLabel(cur: NativeQuestionAnswer): string {
+  switch (cur.questionId) {
+    case 'persistentHeadache':
+      return 'New persistent headache';
+    case 'incisionConcern':
+      return 'New incision/perineal concern';
+    case 'hasStitches':
+      return 'Stitches reported';
+    case 'stitchesPain':
+      return 'New stitches pain';
+    case 'stitchesSwollen':
+      return 'New stitches swelling';
+    case 'stitchesHot':
+      return 'New stitches warmth/heat';
+    case 'stitchesRedness':
+      return 'New redness around stitches';
+    case 'stitchesPus':
+      return 'New pus/drainage at stitches';
+    case 'stitchesSmell':
+      return 'New foul smell at stitches';
+    case 'abnormalDischargePus':
+      return 'New pus-like vaginal discharge';
+    case 'foulSmell':
+      return 'New foul-smelling discharge';
+    case 'bleedingIncrease':
+      return 'New bleeding increase';
+    case 'feverChills':
+      return 'New fever or chills';
+    case 'breastPain':
+      return 'New breast pain/tenderness';
+    case 'breastRedWarm':
+      return 'New breast redness/warmth (mastitis sign)';
+    case 'breastHardLump':
+      return 'New hard breast lump';
+    case 'breastFluLike':
+      return 'New flu-like symptoms with breast discomfort';
+    case 'nippleCracked':
+      return 'New nipple pain/cracking';
+    case 'breastPusDischarge':
+      return 'New nipple pus/discharge';
+    case 'upperAbdominalPain':
+      return 'New upper abdominal pain';
+    case 'visionChanges':
+      return 'New vision changes';
+    case 'chestPainBreathing':
+      return 'New chest pain / breathing sign';
+    case 'heavyBleedingPad':
+      return 'New heavy bleeding sign';
+    case 'feedingConcern':
+      return 'New feeding concern';
+    case 'thoughtsOfHarm':
+      return 'Thoughts of self-harm / harming others reported';
+    default:
+      return `New: ${cur.questionText || cur.questionId}`;
+  }
+}
+
+function choiceChangedDiffLabel(cur: NativeQuestionAnswer): string {
+  switch (cur.questionId) {
+    case 'sleepPattern':
+      return 'Sleep pattern changed';
+    case 'eatingPattern':
+      return 'Eating pattern changed';
+    case 'drinkingPattern':
+      return 'Hydration pattern changed';
+    case 'moodPattern':
+      return 'Mood pattern changed';
+    default:
+      return `${cur.questionText || cur.questionId} changed`;
+  }
+}
+
 export function buildNativeSubmissionRecord(
   submission: Pick<
     SubmissionRecordModel,
-    'id' | 'patientId' | 'checkpointLabel' | 'authored' | 'verbatimComment' | 'patientCallRequested' | 'answers'
+    | 'id'
+    | 'patientId'
+    | 'questionnaireId'
+    | 'questionnaireTitle'
+    | 'checkpointLabel'
+    | 'authored'
+    | 'verbatimComment'
+    | 'patientCallRequested'
+    | 'patientProfileSnapshot'
+    | 'computedScore'
+    | 'answers'
   >,
   questionnaire: QuestionnaireTemplate
 ): NativeSubmissionRecord {
+  const pruned = pruneHiddenAnswers(questionnaire, submission.answers);
   const flatAnswers: NativeQuestionAnswer[] = [];
   const seen = new Set<string>();
 
   for (const sec of questionnaire.sections) {
     for (const q of sec.questions) {
+      if (!isQuestionVisible(q, pruned)) continue;
+      if (!(q.id in pruned) && q.type !== 'boolean' && q.type !== 'scale') continue;
+      if (!(q.id in pruned) && q.enableWhen && q.enableWhen.length > 0) continue;
+
       seen.add(q.id);
-      const raw = submission.answers[q.id];
+      const raw = pruned[q.id];
       const isScale = q.type === 'scale';
+      const isChoice = q.type === 'choice';
+      const isMulti = q.type === 'multi_select';
+
+      let stringValue = '';
+      let stringLabel = '';
+      let multiValues: string[] = [];
+      let isUrgentOptionSelected = false;
+      let urgentCategory: UrgentCategory | 'none' = q.urgentCategory ?? (q.urgent ? 'physical' : 'none');
+
+      if (isChoice && typeof raw === 'string') {
+        stringValue = raw;
+        const opt = q.options?.find((o) => o.value === raw);
+        stringLabel = opt?.label ?? raw;
+        if (opt?.urgent) {
+          isUrgentOptionSelected = true;
+          urgentCategory = opt.urgentCategory ?? q.urgentCategory ?? 'physical';
+        }
+      } else if (isMulti && Array.isArray(raw)) {
+        multiValues = raw.map(String);
+        for (const v of multiValues) {
+          const opt = q.options?.find((o) => o.value === v);
+          if (opt?.urgent) {
+            isUrgentOptionSelected = true;
+            urgentCategory = opt.urgentCategory ?? q.urgentCategory ?? 'physical';
+          }
+        }
+      }
+
       flatAnswers.push({
         questionId: q.id,
         questionText: q.label,
@@ -173,15 +306,30 @@ export function buildNativeSubmissionRecord(
         isScale,
         scaleValue: isScale ? Number(raw ?? q.min ?? 0) : 0,
         scaleMax: isScale ? q.max ?? 10 : 10,
-        boolValue: !isScale ? Boolean(raw) : false,
+        boolValue: q.type === 'boolean' ? Boolean(raw) : false,
+        answerType: q.type,
+        stringValue,
+        stringLabel,
+        multiValues,
+        urgentCategory,
+        isUrgentOptionSelected,
       });
     }
   }
 
   // Include any extra answer keys not in current template
-  for (const [key, val] of Object.entries(submission.answers)) {
+  for (const [key, val] of Object.entries(pruned)) {
     if (seen.has(key)) continue;
     const isScale = typeof val === 'number';
+    const isMulti = Array.isArray(val);
+    const isChoice = typeof val === 'string';
+    const answerType: QuestionType = isScale
+      ? 'scale'
+      : isMulti
+      ? 'multi_select'
+      : isChoice
+      ? 'choice'
+      : 'boolean';
     flatAnswers.push({
       questionId: key,
       questionText: key,
@@ -190,17 +338,30 @@ export function buildNativeSubmissionRecord(
       isScale,
       scaleValue: isScale ? val : 0,
       scaleMax: 10,
-      boolValue: !isScale ? Boolean(val) : false,
+      boolValue: answerType === 'boolean' ? Boolean(val) : false,
+      answerType,
+      stringValue: isChoice ? val : '',
+      stringLabel: isChoice ? val : '',
+      multiValues: isMulti ? val.map(String) : [],
+      urgentCategory: 'none',
+      isUrgentOptionSelected: false,
     });
   }
 
   return {
     responseId: submission.id,
     patientId: submission.patientId,
+    questionnaireId: submission.questionnaireId || questionnaire.id,
+    questionnaireTitle: submission.questionnaireTitle || questionnaire.title,
     checkpointLabel: submission.checkpointLabel,
     authoredIso8601: submission.authored,
     verbatimComment: submission.verbatimComment,
     patientCallRequested: submission.patientCallRequested,
+    patientProfileSnapshotJson: submission.patientProfileSnapshot
+      ? JSON.stringify(submission.patientProfileSnapshot)
+      : '',
+    computedScore:
+      typeof submission.computedScore === 'number' ? submission.computedScore : -1,
     answers: flatAnswers,
   };
 }
@@ -220,6 +381,14 @@ export const PCMaternalCoreBridge = {
       );
     }
 
+    if (
+      previous.questionnaireId &&
+      current.questionnaireId &&
+      previous.questionnaireId !== current.questionnaireId
+    ) {
+      return [];
+    }
+
     const prevMap = new Map<string, NativeQuestionAnswer>();
     for (const a of previous.answers) {
       prevMap.set(a.questionId, a);
@@ -227,10 +396,19 @@ export const PCMaternalCoreBridge = {
 
     const diffs: DiffItem[] = [];
     for (const cur of current.answers) {
+      const curType = cur.answerType || (cur.isScale ? 'scale' : 'boolean');
       const prev = prevMap.get(cur.questionId);
-      if (!prev) continue;
+      if (!prev) {
+        if (curType === 'boolean' && cur.boolValue) {
+          diffs.push({
+            label: booleanNewDiffLabel(cur),
+            detail: 'Newly reported: Yes',
+          });
+        }
+        continue;
+      }
 
-      if (cur.isScale) {
+      if (curType === 'scale') {
         if (cur.scaleValue === prev.scaleValue) continue;
         let label = '';
         if (cur.questionId === 'painScore') {
@@ -245,45 +423,80 @@ export const PCMaternalCoreBridge = {
           label,
           detail: `Previously ${prev.scaleValue}/${prev.scaleMax} → Now ${cur.scaleValue}/${cur.scaleMax}`,
         });
-      } else if (cur.boolValue && !prev.boolValue) {
-        let label = '';
-        switch (cur.questionId) {
-          case 'persistentHeadache':
-            label = 'New persistent headache';
-            break;
-          case 'incisionConcern':
-            label = 'New incision/perineal concern';
-            break;
-          case 'bleedingIncrease':
-            label = 'New bleeding increase';
-            break;
-          case 'visionChanges':
-            label = 'New vision changes';
-            break;
-          case 'chestPainBreathing':
-            label = 'New chest pain / breathing sign';
-            break;
-          case 'heavyBleedingPad':
-            label = 'New heavy bleeding sign';
-            break;
-          case 'feedingConcern':
-            label = 'New feeding concern';
-            break;
-          default:
-            label = `New: ${cur.questionText || cur.questionId}`;
+      } else if (curType === 'choice') {
+        if (!cur.stringValue || cur.stringValue === prev.stringValue) continue;
+        const prevDisp = prev.stringLabel || prev.stringValue;
+        const curDisp = cur.stringLabel || cur.stringValue;
+        diffs.push({
+          label: choiceChangedDiffLabel(cur),
+          detail: `Previously ${prevDisp} → Now ${curDisp}`,
+        });
+      } else if (curType === 'multi_select') {
+        const prevSet = new Set(prev.multiValues);
+        const added = cur.multiValues.filter((v) => !prevSet.has(v));
+        if (added.length > 0) {
+          diffs.push({
+            label: `New selections: ${cur.questionText || cur.questionId}`,
+            detail: `Newly selected: ${added.join(', ')}`,
+          });
         }
-        diffs.push({ label, detail: 'Previously No → Now Yes' });
+      } else if (cur.boolValue && !prev.boolValue) {
+        diffs.push({
+          label: booleanNewDiffLabel(cur),
+          detail: 'Previously No → Now Yes',
+        });
       }
     }
 
+    if (
+      previous.computedScore >= 0 &&
+      current.computedScore >= 0 &&
+      previous.computedScore !== current.computedScore
+    ) {
+      const title = current.questionnaireTitle || 'Questionnaire';
+      diffs.push({
+        label: `${title} score changed`,
+        detail: `Previously ${previous.computedScore} → Now ${current.computedScore}`,
+      });
+    }
+
     return diffs;
+  },
+
+  evaluateUrgentCriteria(current: NativeSubmissionRecord): UrgentEvaluationResult {
+    const triggeredQuestionIds: string[] = [];
+    let hasPhysicalUrgent = false;
+    let hasMentalHealthUrgent = false;
+
+    for (const a of current.answers) {
+      const type = a.answerType || (a.isScale ? 'scale' : 'boolean');
+      const triggered =
+        (type === 'boolean' && a.isUrgentFlag && a.boolValue) ||
+        ((type === 'choice' || type === 'multi_select') && a.isUrgentOptionSelected);
+
+      if (triggered) {
+        triggeredQuestionIds.push(a.questionId);
+        if (a.urgentCategory === 'mental_health') {
+          hasMentalHealthUrgent = true;
+        } else {
+          hasPhysicalUrgent = true;
+        }
+      }
+    }
+
+    return {
+      hasUrgent: triggeredQuestionIds.length > 0,
+      hasPhysicalUrgent,
+      hasMentalHealthUrgent,
+      triggeredQuestionIds,
+    };
   },
 
   hasUrgentWarningSign(current: NativeSubmissionRecord): boolean {
     if (NativeModule) {
       return NativeModule.hasUrgentWarningSign(JSON.stringify(current));
     }
-    return current.answers.some((a) => a.isUrgentFlag && !a.isScale && a.boolValue);
+    return this.evaluateUrgentCriteria(current).hasUrgent;
   },
 
   computeIntegrityHash(current: NativeSubmissionRecord): string {
@@ -292,7 +505,16 @@ export const PCMaternalCoreBridge = {
     }
     const sorted = [...current.answers].sort((a, b) => a.questionId.localeCompare(b.questionId));
     const answerStr = sorted
-      .map((a) => `${a.questionId}:${a.isScale ? a.scaleValue : a.boolValue ? 'true' : 'false'}`)
+      .map((a) => {
+        const type = a.answerType || (a.isScale ? 'scale' : 'boolean');
+        if (type === 'scale') return `${a.questionId}:${a.scaleValue}`;
+        if (type === 'choice') return `${a.questionId}:${a.stringValue}`;
+        if (type === 'multi_select') {
+          const joined = [...a.multiValues].sort().join(',');
+          return `${a.questionId}:${joined}`;
+        }
+        return `${a.questionId}:${a.boolValue ? 'true' : 'false'}`;
+      })
       .join('|');
 
     const canonical =
@@ -335,12 +557,58 @@ export const PCMaternalCoreBridge = {
     }
 
     const sectionTitles: Record<string, string> = {
-      physical: 'Physical Recovery & Pain',
+      physical: 'Physical Recovery, Stitches & Infection Signs',
       neuro_bp: 'Headache & Blood Pressure',
-      wellbeing: 'Emotional Well-Being & Rest',
-      feeding: 'Feeding & Lactation',
-      urgent_safety: 'Urgent Warning Signs',
+      daily_patterns: 'Daily Patterns — Sleep, Eating & Drinking',
+      wellbeing: 'Mood & Emotional Well-Being',
+      feeding: 'Breastfeeding & Mastitis Check',
+      urgent_safety: 'Urgent Physical Warning Signs',
+      epds_past_7_days: 'In the past 7 days...',
+      sepsis_vitals: 'Temperature, Breathing & General Signs',
+      sepsis_source: 'Localized Infection Signs',
     };
+
+    const extensions: Array<Record<string, unknown>> = [
+      {
+        url: 'https://pcmaternal.ca/fhir/StructureDefinition/submission-type',
+        valueString: submissionType,
+      },
+      {
+        url: 'https://pcmaternal.ca/fhir/StructureDefinition/checkpoint-label',
+        valueString: current.checkpointLabel,
+      },
+      {
+        url: 'https://pcmaternal.ca/fhir/StructureDefinition/patient-call-requested',
+        valueBoolean: current.patientCallRequested,
+      },
+      {
+        url: 'https://pcmaternal.ca/fhir/StructureDefinition/integrity-sha256',
+        valueString: integrityHash,
+      },
+      {
+        url: 'https://pcmaternal.ca/fhir/StructureDefinition/selected-tags',
+        valueString: JSON.stringify(selectedTags),
+      },
+    ];
+
+    if (current.questionnaireTitle) {
+      extensions.push({
+        url: 'https://pcmaternal.ca/fhir/StructureDefinition/questionnaire-title',
+        valueString: current.questionnaireTitle,
+      });
+    }
+    if (current.computedScore >= 0) {
+      extensions.push({
+        url: 'https://pcmaternal.ca/fhir/StructureDefinition/computed-score',
+        valueInteger: current.computedScore,
+      });
+    }
+    if (current.patientProfileSnapshotJson) {
+      extensions.push({
+        url: 'https://pcmaternal.ca/fhir/StructureDefinition/patient-profile-snapshot',
+        valueString: current.patientProfileSnapshotJson,
+      });
+    }
 
     const fhir = {
       resourceType: 'QuestionnaireResponse',
@@ -349,37 +617,27 @@ export const PCMaternalCoreBridge = {
       questionnaire: `Questionnaire/${questionnaireId}`,
       subject: { reference: `Patient/${current.patientId}` },
       authored: current.authoredIso8601,
-      extension: [
-        {
-          url: 'https://pcmaternal.ca/fhir/StructureDefinition/submission-type',
-          valueString: submissionType,
-        },
-        {
-          url: 'https://pcmaternal.ca/fhir/StructureDefinition/checkpoint-label',
-          valueString: current.checkpointLabel,
-        },
-        {
-          url: 'https://pcmaternal.ca/fhir/StructureDefinition/patient-call-requested',
-          valueBoolean: current.patientCallRequested,
-        },
-        {
-          url: 'https://pcmaternal.ca/fhir/StructureDefinition/integrity-sha256',
-          valueString: integrityHash,
-        },
-        {
-          url: 'https://pcmaternal.ca/fhir/StructureDefinition/selected-tags',
-          valueString: JSON.stringify(selectedTags),
-        },
-      ],
+      extension: extensions,
       item: [
         ...sectionOrder.map((secId) => ({
           linkId: secId,
           text: sectionTitles[secId] ?? secId,
-          item: (grouped.get(secId) ?? []).map((q) => ({
-            linkId: q.questionId,
-            text: q.questionText,
-            answer: [q.isScale ? { valueInteger: q.scaleValue } : { valueBoolean: q.boolValue }],
-          })),
+          item: (grouped.get(secId) ?? []).map((q) => {
+            const type = q.answerType || (q.isScale ? 'scale' : 'boolean');
+            const answer =
+              type === 'scale'
+                ? [{ valueInteger: q.scaleValue }]
+                : type === 'choice'
+                ? [{ valueString: q.stringValue }]
+                : type === 'multi_select'
+                ? q.multiValues.map((v) => ({ valueString: v }))
+                : [{ valueBoolean: q.boolValue }];
+            return {
+              linkId: q.questionId,
+              text: q.questionText,
+              answer,
+            };
+          }),
         })),
         {
           linkId: 'verbatimComment',
@@ -397,10 +655,12 @@ export function checkAnswersHaveUrgentFlag(
   answers: AnswerMap,
   questionnaire: QuestionnaireTemplate
 ): boolean {
-  for (const sec of questionnaire.sections) {
-    for (const q of sec.questions) {
-      if (q.urgent && answers[q.id] === true) return true;
-    }
-  }
-  return false;
+  return evaluateQuestionnaireUrgentFlags(answers, questionnaire).hasUrgent;
+}
+
+export function evaluateAnswersUrgentDetail(
+  answers: AnswerMap,
+  questionnaire: QuestionnaireTemplate
+): UrgentEvaluationResult {
+  return evaluateQuestionnaireUrgentFlags(answers, questionnaire);
 }

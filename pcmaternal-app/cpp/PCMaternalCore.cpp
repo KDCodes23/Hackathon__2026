@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <iomanip>
 #include <map>
+#include <set>
 #include <sstream>
 #include <unordered_map>
 
@@ -180,13 +181,63 @@ std::string jsonEscape(const std::string& input) {
     return oss.str();
 }
 
+std::string resolvedAnswerType(const QuestionAnswer& ans) {
+    if (!ans.answerType.empty()) {
+        return ans.answerType;
+    }
+    return ans.isScale ? "scale" : "boolean";
+}
+
 std::string sectionTitleForId(const std::string& sectionId) {
-    if (sectionId == "physical") return "Physical Recovery & Pain";
+    if (sectionId == "physical") return "Physical Recovery, Stitches & Infection Signs";
     if (sectionId == "neuro_bp") return "Headache & Blood Pressure";
-    if (sectionId == "wellbeing") return "Emotional Well-Being & Rest";
-    if (sectionId == "feeding") return "Feeding & Lactation";
-    if (sectionId == "urgent_safety") return "Urgent Warning Signs";
+    if (sectionId == "daily_patterns") return "Daily Patterns — Sleep, Eating & Drinking";
+    if (sectionId == "wellbeing") return "Mood & Emotional Well-Being";
+    if (sectionId == "feeding") return "Breastfeeding & Mastitis Check";
+    if (sectionId == "urgent_safety") return "Urgent Physical Warning Signs";
+    if (sectionId == "epds_past_7_days") return "In the past 7 days...";
+    if (sectionId == "sepsis_vitals") return "Temperature, Breathing & General Signs";
+    if (sectionId == "sepsis_source") return "Localized Infection Signs";
     return sectionId.empty() ? "General" : sectionId;
+}
+
+std::string booleanNewDiffLabel(const QuestionAnswer& cur) {
+    const std::string& id = cur.questionId;
+    if (id == "persistentHeadache") return "New persistent headache";
+    if (id == "incisionConcern") return "New incision/perineal concern";
+    if (id == "hasStitches") return "Stitches reported";
+    if (id == "stitchesPain") return "New stitches pain";
+    if (id == "stitchesSwollen") return "New stitches swelling";
+    if (id == "stitchesHot") return "New stitches warmth/heat";
+    if (id == "stitchesRedness") return "New redness around stitches";
+    if (id == "stitchesPus") return "New pus/drainage at stitches";
+    if (id == "stitchesSmell") return "New foul smell at stitches";
+    if (id == "abnormalDischargePus") return "New pus-like vaginal discharge";
+    if (id == "foulSmell") return "New foul-smelling discharge";
+    if (id == "bleedingIncrease") return "New bleeding increase";
+    if (id == "feverChills") return "New fever or chills";
+    if (id == "breastPain") return "New breast pain/tenderness";
+    if (id == "breastRedWarm") return "New breast redness/warmth (mastitis sign)";
+    if (id == "breastHardLump") return "New hard breast lump";
+    if (id == "breastFluLike") return "New flu-like symptoms with breast discomfort";
+    if (id == "nippleCracked") return "New nipple pain/cracking";
+    if (id == "breastPusDischarge") return "New nipple pus/discharge";
+    if (id == "upperAbdominalPain") return "New upper abdominal pain";
+    if (id == "visionChanges") return "New vision changes";
+    if (id == "chestPainBreathing") return "New chest pain / breathing sign";
+    if (id == "heavyBleedingPad") return "New heavy bleeding sign";
+    if (id == "feedingConcern") return "New feeding concern";
+    if (id == "thoughtsOfHarm") return "Thoughts of self-harm / harming others reported";
+    return "New: " + (cur.questionText.empty() ? id : cur.questionText);
+}
+
+std::string choiceChangedDiffLabel(const QuestionAnswer& cur) {
+    const std::string& id = cur.questionId;
+    if (id == "sleepPattern") return "Sleep pattern changed";
+    if (id == "eatingPattern") return "Eating pattern changed";
+    if (id == "drinkingPattern") return "Hydration pattern changed";
+    if (id == "moodPattern") return "Mood pattern changed";
+    return (cur.questionText.empty() ? id : cur.questionText) + " changed";
 }
 
 } // namespace
@@ -200,6 +251,12 @@ std::vector<DiffItem> PCMaternalEngine::computeSubmissionDiff(
 ) {
     std::vector<DiffItem> diffs;
 
+    // Never diff responses belonging to different questionnaires (e.g., EPDS vs Check-In)
+    if (!previous.questionnaireId.empty() && !current.questionnaireId.empty() &&
+        previous.questionnaireId != current.questionnaireId) {
+        return diffs;
+    }
+
     std::unordered_map<std::string, QuestionAnswer> prevMap;
     prevMap.reserve(previous.answers.size());
     for (const auto& ans : previous.answers) {
@@ -207,13 +264,19 @@ std::vector<DiffItem> PCMaternalEngine::computeSubmissionDiff(
     }
 
     for (const auto& cur : current.answers) {
+        const std::string curType = resolvedAnswerType(cur);
         auto it = prevMap.find(cur.questionId);
+
         if (it == prevMap.end()) {
+            // Conditional branching child newly answered "Yes" (e.g., stitchesPain after hasStitches)
+            if (curType == "boolean" && cur.boolValue) {
+                diffs.push_back({booleanNewDiffLabel(cur), "Newly reported: Yes"});
+            }
             continue;
         }
         const QuestionAnswer& prev = it->second;
 
-        if (cur.isScale) {
+        if (curType == "scale") {
             if (cur.scaleValue == prev.scaleValue) {
                 continue;
             }
@@ -231,29 +294,49 @@ std::vector<DiffItem> PCMaternalEngine::computeSubmissionDiff(
             detail << "Previously " << prev.scaleValue << "/" << prev.scaleMax
                    << " \xE2\x86\x92 Now " << cur.scaleValue << "/" << cur.scaleMax;
             diffs.push_back({label, detail.str()});
+        } else if (curType == "choice") {
+            if (cur.stringValue == prev.stringValue || cur.stringValue.empty()) {
+                continue;
+            }
+            const std::string prevDisp = prev.stringLabel.empty() ? prev.stringValue : prev.stringLabel;
+            const std::string curDisp = cur.stringLabel.empty() ? cur.stringValue : cur.stringLabel;
+            diffs.push_back({
+                choiceChangedDiffLabel(cur),
+                "Previously " + prevDisp + " \xE2\x86\x92 Now " + curDisp
+            });
+        } else if (curType == "multi_select") {
+            std::set<std::string> prevSet(prev.multiValues.begin(), prev.multiValues.end());
+            std::vector<std::string> added;
+            for (const auto& v : cur.multiValues) {
+                if (prevSet.find(v) == prevSet.end()) {
+                    added.push_back(v);
+                }
+            }
+            if (!added.empty()) {
+                std::ostringstream detail;
+                detail << "Newly selected: ";
+                for (size_t i = 0; i < added.size(); ++i) {
+                    if (i > 0) detail << ", ";
+                    detail << added[i];
+                }
+                const std::string base = cur.questionText.empty() ? cur.questionId : cur.questionText;
+                diffs.push_back({"New selections: " + base, detail.str()});
+            }
         } else {
             if (cur.boolValue && !prev.boolValue) {
-                std::string label;
-                if (cur.questionId == "persistentHeadache") {
-                    label = "New persistent headache";
-                } else if (cur.questionId == "incisionConcern") {
-                    label = "New incision/perineal concern";
-                } else if (cur.questionId == "bleedingIncrease") {
-                    label = "New bleeding increase";
-                } else if (cur.questionId == "visionChanges") {
-                    label = "New vision changes";
-                } else if (cur.questionId == "chestPainBreathing") {
-                    label = "New chest pain / breathing sign";
-                } else if (cur.questionId == "heavyBleedingPad") {
-                    label = "New heavy bleeding sign";
-                } else if (cur.questionId == "feedingConcern") {
-                    label = "New feeding concern";
-                } else {
-                    label = "New: " + (cur.questionText.empty() ? cur.questionId : cur.questionText);
-                }
-                diffs.push_back({label, "Previously No \xE2\x86\x92 Now Yes"});
+                diffs.push_back({booleanNewDiffLabel(cur), "Previously No \xE2\x86\x92 Now Yes"});
             }
         }
+    }
+
+    if (previous.computedScore >= 0 && current.computedScore >= 0 &&
+        previous.computedScore != current.computedScore) {
+        const std::string title =
+            current.questionnaireTitle.empty() ? "Questionnaire" : current.questionnaireTitle;
+        std::ostringstream detail;
+        detail << "Previously " << previous.computedScore
+               << " \xE2\x86\x92 Now " << current.computedScore;
+        diffs.push_back({title + " score changed", detail.str()});
     }
 
     return diffs;
@@ -262,13 +345,32 @@ std::vector<DiffItem> PCMaternalEngine::computeSubmissionDiff(
 // -----------------------------------------------------------------------------
 // 2. Urgent Warning Sign Evaluator
 // -----------------------------------------------------------------------------
-bool PCMaternalEngine::hasUrgentWarningSign(const SubmissionRecord& current) {
+UrgentEvaluation PCMaternalEngine::evaluateUrgentCriteria(const SubmissionRecord& current) {
+    UrgentEvaluation result;
     for (const auto& ans : current.answers) {
-        if (ans.isUrgentFlag && !ans.isScale && ans.boolValue) {
-            return true;
+        const std::string type = resolvedAnswerType(ans);
+        bool triggered = false;
+        if (type == "boolean" && ans.isUrgentFlag && ans.boolValue) {
+            triggered = true;
+        } else if ((type == "choice" || type == "multi_select") && ans.isUrgentOptionSelected) {
+            triggered = true;
+        }
+
+        if (triggered) {
+            result.hasUrgent = true;
+            result.triggeredQuestionIds.push_back(ans.questionId);
+            if (ans.urgentCategory == "mental_health") {
+                result.hasMentalHealthUrgent = true;
+            } else {
+                result.hasPhysicalUrgent = true;
+            }
         }
     }
-    return false;
+    return result;
+}
+
+bool PCMaternalEngine::hasUrgentWarningSign(const SubmissionRecord& current) {
+    return evaluateUrgentCriteria(current).hasUrgent;
 }
 
 // -----------------------------------------------------------------------------
@@ -293,11 +395,22 @@ std::string PCMaternalEngine::computeIntegrityHash(const SubmissionRecord& curre
     for (const auto& kv : sortedAnswers) {
         if (!first) canonical << "|";
         first = false;
+        const QuestionAnswer* ans = kv.second;
+        const std::string type = resolvedAnswerType(*ans);
         canonical << kv.first << ":";
-        if (kv.second->isScale) {
-            canonical << kv.second->scaleValue;
+        if (type == "scale") {
+            canonical << ans->scaleValue;
+        } else if (type == "choice") {
+            canonical << ans->stringValue;
+        } else if (type == "multi_select") {
+            std::vector<std::string> sortedMulti = ans->multiValues;
+            std::sort(sortedMulti.begin(), sortedMulti.end());
+            for (size_t i = 0; i < sortedMulti.size(); ++i) {
+                if (i > 0) canonical << ",";
+                canonical << sortedMulti[i];
+            }
         } else {
-            canonical << (kv.second->boolValue ? "true" : "false");
+            canonical << (ans->boolValue ? "true" : "false");
         }
     }
 
@@ -358,8 +471,26 @@ std::string PCMaternalEngine::toFhirQuestionnaireResponseJson(
     out << "    {\n";
     out << "      \"url\": \"https://pcmaternal.ca/fhir/StructureDefinition/integrity-sha256\",\n";
     out << "      \"valueString\": \"" << integrityHash << "\"\n";
-    out << "    }\n";
-    out << "  ],\n";
+    out << "    }";
+    if (!current.questionnaireTitle.empty()) {
+        out << ",\n    {\n";
+        out << "      \"url\": \"https://pcmaternal.ca/fhir/StructureDefinition/questionnaire-title\",\n";
+        out << "      \"valueString\": \"" << jsonEscape(current.questionnaireTitle) << "\"\n";
+        out << "    }";
+    }
+    if (current.computedScore >= 0) {
+        out << ",\n    {\n";
+        out << "      \"url\": \"https://pcmaternal.ca/fhir/StructureDefinition/computed-score\",\n";
+        out << "      \"valueInteger\": " << current.computedScore << "\n";
+        out << "    }";
+    }
+    if (!current.patientProfileSnapshotJson.empty()) {
+        out << ",\n    {\n";
+        out << "      \"url\": \"https://pcmaternal.ca/fhir/StructureDefinition/patient-profile-snapshot\",\n";
+        out << "      \"valueString\": \"" << jsonEscape(current.patientProfileSnapshotJson) << "\"\n";
+        out << "    }";
+    }
+    out << "\n  ],\n";
     out << "  \"item\": [\n";
 
     for (size_t sIdx = 0; sIdx < sectionOrder.size(); ++sIdx) {
@@ -371,11 +502,21 @@ std::string PCMaternalEngine::toFhirQuestionnaireResponseJson(
         out << "      \"item\": [\n";
         for (size_t qIdx = 0; qIdx < items.size(); ++qIdx) {
             const QuestionAnswer* q = items[qIdx];
+            const std::string type = resolvedAnswerType(*q);
             out << "        {\n";
             out << "          \"linkId\": \"" << jsonEscape(q->questionId) << "\",\n";
             out << "          \"text\": \"" << jsonEscape(q->questionText) << "\",\n";
-            if (q->isScale) {
+            if (type == "scale") {
                 out << "          \"answer\": [{ \"valueInteger\": " << q->scaleValue << " }]\n";
+            } else if (type == "choice") {
+                out << "          \"answer\": [{ \"valueString\": \"" << jsonEscape(q->stringValue) << "\" }]\n";
+            } else if (type == "multi_select") {
+                out << "          \"answer\": [";
+                for (size_t mIdx = 0; mIdx < q->multiValues.size(); ++mIdx) {
+                    if (mIdx > 0) out << ", ";
+                    out << "{ \"valueString\": \"" << jsonEscape(q->multiValues[mIdx]) << "\" }";
+                }
+                out << "]\n";
             } else {
                 out << "          \"answer\": [{ \"valueBoolean\": " << (q->boolValue ? "true" : "false") << " }]\n";
             }

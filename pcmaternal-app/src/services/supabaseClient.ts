@@ -43,6 +43,16 @@ export function subscribeToCareUpdates(
       { event: '*', schema: 'public', table: 'patients' },
       () => onUpdate()
     )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'questionnaires' },
+      () => onUpdate()
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'patient_form_assignments' },
+      () => onUpdate()
+    )
     .subscribe();
 
   return () => {
