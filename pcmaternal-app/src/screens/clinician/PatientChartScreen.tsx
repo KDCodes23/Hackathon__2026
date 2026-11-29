@@ -16,6 +16,7 @@ import {
   localizeDeliveryType,
   localizeQuestionnaire,
 } from '../../i18n/translations';
+import { exportPatientSummaryPdf } from '../../services/pdfExporter';
 import { formatAnswerForDisplay } from '../../services/questionnaireParser';
 import type { RootStackParamList } from '../../navigation/types';
 import { COLORS, RADII, SHADOWS } from '../../theme/tokens';
@@ -172,16 +173,50 @@ export const PatientChartScreen: React.FC<Props> = ({ navigation, route }) => {
 
                 <TouchableOpacity
                   onPress={() => {
-                    if (chartResponses[0]) {
-                      setFhirModalJson(exportFhirJsonForSubmission(chartResponses[0]));
+                    if (chartResponses.length === 0) {
+                      showToast(
+                        t('chart.noSubmissionsToast', { name: chartPatient.fullName })
+                      );
+                      return;
                     }
+                    const { filename } = exportPatientSummaryPdf({
+                      patient: chartPatient,
+                      submissions: chartResponses.slice(0, 1),
+                      getQuestionnaireById,
+                      language,
+                      scope: 'latest',
+                    });
                     showToast(
-                      t('chart.exportToast', { name: chartPatient.fullName })
+                      t('chart.exportToast', {
+                        name: chartPatient.fullName,
+                        filename,
+                      })
+                    );
+                  }}
+                  style={styles.exportLatestBtn}
+                >
+                  <Text style={styles.exportBtnText}>{t('chart.exportLatestPdf')}</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => {
+                    const { filename } = exportPatientSummaryPdf({
+                      patient: chartPatient,
+                      submissions: chartResponses,
+                      getQuestionnaireById,
+                      language,
+                      scope: 'all',
+                    });
+                    showToast(
+                      t('chart.exportToast', {
+                        name: chartPatient.fullName,
+                        filename,
+                      })
                     );
                   }}
                   style={styles.exportBtn}
                 >
-                  <Text style={styles.exportBtnText}>{t('chart.exportFhir')}</Text>
+                  <Text style={styles.exportBtnText}>{t('chart.exportAllPdf')}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -428,6 +463,12 @@ const styles = StyleSheet.create({
   },
   inviteBtnText: { fontSize: 12, fontWeight: '600', color: COLORS.primary },
   inviteBtnTextActive: { color: COLORS.emeraldText },
+  exportLatestBtn: {
+    backgroundColor: COLORS.secondary,
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+    borderRadius: RADII.input,
+  },
   exportBtn: {
     backgroundColor: COLORS.primary,
     paddingHorizontal: 15,
